@@ -233,3 +233,45 @@ button.tag { cursor: pointer; }
   .piece-page > .src-side { position: sticky; top: calc(var(--topbar-h) + 12px); }
 }
 
+
+/* The Deposit: progress, the fast ways through, view and filter chips (src/research/views/list.js). */
+.deposit-bar { margin: 4px 0 12px; display: grid; gap: 8px; }
+.deposit-progress { display: grid; gap: 5px; }
+.deposit-progress .ok { color: var(--ok); }
+.triage-bar { height: 6px; border-radius: 99px; background: var(--surface-2); overflow: hidden; }
+.triage-bar span { display: block; height: 100%; background: linear-gradient(90deg, var(--accent), var(--ok)); border-radius: inherit; transition: width .35s ease; }
+.deposit-go { display: flex; flex-wrap: wrap; gap: 6px; }
+.deposit-go .btn.on { background: var(--accent-soft); color: var(--accent); }
+.deposit-chips { margin: 0 -16px; padding: 0 16px; }
+.chip-sep { flex: 0 0 1px; align-self: stretch; background: var(--line); margin: 4px 2px; }
+.deposit-bulk { position: sticky; top: calc(var(--topbar-h, 0px) + 4px); z-index: 5; display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
+  padding: 8px 10px; margin: 0 0 10px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); }
+.deposit-bulk .grow { flex: 1; }
+.deposit-pick { display: grid; grid-template-columns: 28px 1fr; align-items: start; gap: 4px; cursor: pointer; }
+.deposit-pick input { margin: 16px 0 0 4px; width: 18px; height: 18px; accent-color: var(--accent); }
+.deposit-pick.on .src-card { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-soft); }
+.src-homes .chip.home.on { background: var(--ok-soft); color: var(--ok); border-color: color-mix(in srgb, var(--ok) 40%, var(--line)); }
+.deposit-clear, .triage-done { text-align: center; padding: 36px 16px; color: var(--ink-2); }
+.deposit-clear svg, .triage-done svg { width: 38px; height: 38px; color: var(--ok); }
+.deposit-clear h3, .triage-done h3 { margin: 8px 0 4px; color: var(--ink); }
+
+/* Sort one at a time. */
+.triage { outline: none; display: grid; gap: 12px; }
+.triage-progress { display: grid; gap: 5px; }
+.triage-stage { min-height: 220px; display: grid; place-items: center; touch-action: pan-y; overflow: hidden; padding: 6px 2px; }
+.triage-card { width: 100%; max-width: 560px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 16px 18px;
+  box-shadow: var(--shadow); transition: transform .16s ease, opacity .16s ease, border-color .16s; user-select: none; }
+.triage-card.in { animation: triage-in .18s ease; }
+.triage-card.out-right { transform: translateX(60%) rotate(6deg); opacity: 0; }
+.triage-card.out-left { transform: translateX(-60%) rotate(-6deg); opacity: 0; }
+.triage-card[data-lean="read"] { border-color: var(--accent); }
+.triage-card[data-lean="drop"] { border-color: var(--danger); }
+.triage-title { margin: 4px 0 4px; font-size: 1.12rem; line-height: 1.3; }
+.triage-why { margin: 8px 0 0; color: var(--ink-2); white-space: pre-wrap; }
+.triage-card a { display: inline-flex; gap: 4px; align-items: center; margin-top: 10px; }
+.triage-actions { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; }
+.triage-actions .btn { justify-content: center; }
+.triage-drop { color: var(--danger); }
+.triage-keys { margin: 0; text-align: center; }
+@media (max-width: 520px) { .triage-actions { grid-template-columns: repeat(2, 1fr); } .triage-actions .btn.primary { grid-column: span 2; order: -1; } .triage-keys { display: none; } }
+@keyframes triage-in { from { transform: translateY(8px) scale(.98); opacity: 0; } }
