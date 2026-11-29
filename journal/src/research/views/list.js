@@ -4,7 +4,9 @@
 // already on a board first, since they clear with one tap; or by tag or site),
 // filters it, shows how much is left, and offers three fast ways through: Sort one
 // at a time, Select several, and Clear what's already pinned (src/research/deposit-triage.js).
-// The Library is your reading in one place (it was two tabs, To read and Read):
+// The Library is your reading in one place (it was two tabs, To read and Read), sorted,
+// grouped and filtered by src/core/library-sort.js, with website previews on its cards when
+// Settings → Library says so:
 // Unread shows what you're reading now, then the queue, oldest first; Read shows
 // what you've finished, newest first; All shows both. ⭐ favourites, your tags and
 // dropped ones are filters too. The old #/queue and #/read addresses open it filtered.
@@ -18,15 +20,16 @@ import { libraryState, marginaliaLines, seedOf } from "../../core/companions.js"
 import { mountCompanion } from "../../ui/companion.js";
 import { boardsBySource, depositItems, depositGroups, depositFacets, depositProgress, VIEWS, ORDERS } from "../../core/deposit-sort.js";
 import { triage, moveMany, tagMany, fileMany, fileOne, sortedCount } from "../deposit-triage.js";
+import { libraryItems, libraryGroups, libraryFacets, LIB_SORTS, LIB_GROUPS } from "../../core/library-sort.js";
 
 const TITLES = { inbox: "Deposit", library: "Library" };
 const OLD = { queue: "unread", read: "read" }; // the two tabs the Library replaced
-const by = (k, dir = -1) => (a, b) => dir * String(a[k] || a.added || "").localeCompare(String(b[k] || b.added || ""));
 
 // The Deposit remembers how you last looked at it (view, order, filter) on this device only.
 const PREF = "research.deposit.view";
-const loadPref = () => { try { return JSON.parse(localStorage.getItem(PREF)) || {}; } catch { return {}; } };
-const savePref = (p) => { try { localStorage.setItem(PREF, JSON.stringify(p)); } catch { /* private window: fine */ } };
+const LIB_PREF = "research.library.view";
+const loadPref = (key = PREF) => { try { return JSON.parse(localStorage.getItem(key)) || {}; } catch { return {}; } };
+const savePref = (p, key = PREF) => { try { localStorage.setItem(key, JSON.stringify(p)); } catch { /* private window: fine */ } };
 const facetHas = (f, v) => (v === "unpinned" ? f.unpinned > 0 : v === "untagged" ? f.untagged > 0
   : v.startsWith("#") ? f.tags.some(([t]) => `#${t}` === v) : v.startsWith("kind:") ? f.kinds.some(([k]) => `kind:${k}` === v) : true);
 
@@ -90,8 +93,8 @@ export async function mount(el, ctx, route, ui) {
       return html`<div class="src-homes">${clear}${h.length ? html`<span class="faint">${on.length ? "Also could go:" : "Could go:"}</span>` : ""}${h.map((x) => html`<button class="chip home" data-home="${x.id}" data-src="${s.id}" title="Shares: ${x.shared.join(", ")}">${raw(icon(x.kind === "board" ? "map" : "edit"))}${x.title}</button>`)}<button class="chip ghost" data-elsewhere="${s.id}">${h.length ? "Elsewhere…" : "File to…"}</button></div>`;
     };
     const card = (s) => (selecting
-      ? html`<label class="deposit-pick ${picked.has(s.id) ? "on" : ""}"><input type="checkbox" data-pick="${s.id}" ${picked.has(s.id) ? "checked" : ""}>${sourceCard(s, { actions: false })}</label>`
-      : sourceCard(s, { extra: homes(s) }));
+      ? html`<label class="deposit-pick ${picked.has(s.id) ? "on" : ""}"><input type="checkbox" data-pick="${s.id}" ${picked.has(s.id) ? "checked" : ""}>${sourceCard(s, { actions: false, preview: previews() })}</label>`
+      : sourceCard(s, { extra: homes(s), preview: previews() }));
     const chip = (key, val, label, n) => html`<button class="chip ${pref[key] === val ? "on" : ""}" data-pref="${key}" data-val="${val}" aria-pressed="${pref[key] === val}">${label}${n != null ? html` <span class="faint">${n}</span>` : ""}</button>`;
     const onBoards = facets.total - facets.unpinned;
     const bar = html`<div class="deposit-bar">
@@ -123,6 +126,43 @@ export async function mount(el, ctx, route, ui) {
     return html`${bar}${bulk}${list}`;
   }
 
+  // Library state: order, grouping and compact rows, remembered on this device like the Deposit's.
+  const lib = { sort: "reading", group: "status", compact: false, ...loadPref(LIB_PREF) };
+  if (!LIB_SORTS[lib.sort]) lib.sort = "reading";
+  if (!LIB_GROUPS[lib.group]) lib.group = "status";
+  const previews = () => ctx.settings().libraryPreviews !== false;
+
+  function libraryBody(all) {
+    const f = libraryFacets(all);
+    const tags = tagCounts(all.filter((s) => ["to-read", "reading", "read"].includes(s.status))).slice(0, 12);
+    const chip = (v, label, n) => html`<button class="chip ${filter === v ? "on" : ""}" data-filter="${v}" aria-pressed="${filter === v}">${label}${n != null ? html` <span class="faint">${n}</span>` : ""}</button>`;
+    const opt = (key, val, label) => html`<button class="chip ${lib[key] === val ? "on" : ""}" data-lib="${key}" data-val="${val}" aria-pressed="${lib[key] === val}">${label}</button>`;
+    const bar = html`<div class="lib-bar">
+      <div class="chips scroll lib-filters">
+        ${chip("unread", "Unread", f.unread)}${chip("read", "Read", f.read)}${chip("all", "All", f.all)}
+        ${f.fav ? chip("fav", html`${raw(icon("star"))}Favourites`, f.fav) : ""}
+        ${f.kinds.length > 1 ? f.kinds.map(([k, n]) => chip(`kind:${k}`, KINDS[k] || k, n)) : ""}
+        ${tags.map(([t, n]) => chip(`#${t}`, `#${t}`, n))}${f.dropped ? chip("dropped", "Dropped", f.dropped) : ""}</div>
+      <div class="chips scroll lib-filters">
+        ${Object.entries(LIB_SORTS).map(([k, l]) => opt("sort", k, l))}<span class="chip-sep"></span>
+        ${Object.entries(LIB_GROUPS).map(([k, l]) => opt("group", k, l))}<span class="chip-sep"></span>
+        <button class="chip ${lib.compact ? "on" : ""}" data-lib="compact" aria-pressed="${lib.compact}">${raw(icon("shrink"))}Compact</button></div>
+    </div>`;
+    const items = libraryItems(all, { filter, sort: lib.sort });
+    if (!items.length) {
+      const [t, x, ic] = filter === "unread" ? ["Nothing to read", "Move things here from your Deposit when you mean to read them.", "bookmark"]
+        : filter === "read" ? ["Nothing read yet", "Finished things land here.", "check"]
+        : filter === "all" ? ["Your library is empty", "Sort things here from your Deposit.", "library"]
+        : filter === "fav" ? ["No favourites yet", "Tap ☆ on something that earned it.", "star"]
+        : ["Nothing here", "Nothing matches this filter.", "check"];
+      return html`${bar}${empty(t, x, ic)}`;
+    }
+    const pv = previews() && !lib.compact;
+    const groups = libraryGroups(items, lib.group);
+    const list = groups.map((g) => html`${g.label ? html`<div class="section-title">${g.label} <span class="faint">· ${g.items.length}</span></div>` : ""}${g.items.map((s) => sourceCard(s, { preview: pv }))}`);
+    return html`${bar}<div class="lib-list${lib.compact ? " lib-compact" : ""}">${list}</div>`;
+  }
+
   function render() {
     if (mode === "inbox") companion();
     const all = ctx.sources();
@@ -130,30 +170,7 @@ export async function mount(el, ctx, route, ui) {
     if (mode === "inbox") {
       body = depositBody(all);
     } else {
-      const reading = all.filter((s) => s.status === "reading").sort(by("started"));
-      const next = all.filter((s) => s.status === "to-read").sort(by("added", 1));
-      const read = all.filter((s) => s.status === "read").sort(by("finished"));
-      const tags = tagCounts(all.filter((s) => ["to-read", "reading", "read"].includes(s.status))).slice(0, 12);
-      const chip = (f, label, n) => html`<button class="chip ${filter === f ? "on" : ""}" data-filter="${f}" aria-pressed="${filter === f}">${label}${n != null ? html` <span class="faint">${n}</span>` : ""}</button>`;
-      const chips = html`<div class="chips scroll lib-filters" style="margin:4px -16px 10px">
-        ${chip("unread", "Unread", reading.length + next.length)}${chip("read", "Read", read.length)}${chip("all", "All")}
-        ${chip("fav", html`${raw(icon("star"))}Favourites`)}${tags.map(([t, n]) => chip(`#${t}`, `#${t}`, n))}${chip("dropped", "Dropped")}</div>`;
-      const unread = reading.length || next.length
-        ? html`${reading.length ? html`<div class="section-title">Reading now</div>${reading.map((s) => sourceCard(s))}` : ""}
-          ${next.length ? html`<div class="section-title">Up next <span class="faint">· oldest first</span></div>${next.map((s) => sourceCard(s))}` : ""}`
-        : "";
-      const readList = read.length ? html`<div class="section-title">Read <span class="faint">· newest first</span></div>${read.map((s) => sourceCard(s))}` : "";
-      let content;
-      if (filter === "unread") content = unread || empty("Nothing to read", "Move things here from your Deposit when you mean to read them.", "bookmark");
-      else if (filter === "read") content = readList || empty("Nothing read yet", "Finished things land here.", "check");
-      else if (filter === "all") content = unread || readList ? html`${unread}${readList}` : empty("Your library is empty", "Sort things here from your Deposit.", "library");
-      else {
-        const pool = all.filter((s) => (filter === "dropped" ? s.status === "dropped" : ["to-read", "reading", "read"].includes(s.status)));
-        let list = filter === "fav" ? pool.filter((s) => s.favourite) : filter.startsWith("#") ? pool.filter((s) => (s.tags || []).includes(filter.slice(1))) : pool;
-        list = list.sort(by("finished"));
-        content = list.length ? list.map((s) => sourceCard(s)) : empty(filter === "fav" ? "No favourites yet" : "Nothing here", filter === "fav" ? "Tap ☆ on something that earned it." : "Nothing matches this filter.", filter === "fav" ? "star" : "check");
-      }
-      body = html`${chips}${content}`;
+      body = libraryBody(all);
     }
     listEl.innerHTML = String(body);
     ctx.media.hydrate(listEl);
@@ -169,6 +186,12 @@ export async function mount(el, ctx, route, ui) {
     else await moveSource(ctx, b.dataset.id, b.dataset.to);
   });
   on(el, "click", "[data-filter]", (e, b) => { filter = b.dataset.filter; render(); });
+  on(el, "click", "[data-lib]", (e, b) => {
+    if (b.dataset.lib === "compact") lib.compact = !lib.compact;
+    else lib[b.dataset.lib] = b.dataset.val;
+    savePref(lib, LIB_PREF);
+    render();
+  });
   on(el, "click", "[data-home]", async (e, b) => {
     const s = ctx.store.get(b.dataset.src);
     const home = homesFor(ctx, s).find((h) => h.id === b.dataset.home);
