@@ -1,5 +1,5 @@
 {
- "version": "8b0cdb648abe",
+ "version": "da147981f2fb",
  "files": [
   "./",
   "data-template/.claude/skills/journal-steward/SKILL.md",
@@ -55,6 +55,7 @@
   "src/core/ics.js",
   "src/core/ids.js",
   "src/core/infodex.js",
+  "src/core/library-sort.js",
   "src/core/markdown.js",
   "src/core/merge.js",
   "src/core/metarecord.js",

@@ -98,6 +98,11 @@ export async function mount(el, ctx, route, ui) {
         <div class="chips">${TEXT_SIZES.map(([v, label]) => html`<button class="chip ${Number(s.textScale || 1) === v ? "on" : ""}" data-text-scale="${v}">${label}</button>`)}</div>
         <p class="small faint" style="margin-bottom:0"><b>Aa</b> is on boards, writing and journal entries: select words there for a size or colour. Wider styling is in Settings → Themes.</p></div>
 
+      <div class="section-title">Library</div>
+      <div class="card flat">
+        <label class="check"><input type="checkbox" data-lib-previews ${s.libraryPreviews !== false ? "checked" : ""}> <span>Show website previews <span class="faint">— the page's picture, icon and a line about it, on cards in the Library and the Deposit</span></span></label>
+        <p class="small faint" style="margin-bottom:0">Previews are fetched once by Claude's research tool (<code>previews --library</code>), sending only the link, and saved with each source. Nothing is fetched while you browse.</p></div>
+
       <div class="section-title">Writing</div>
       <div class="card flat">
         <label class="check"><input type="checkbox" data-write-zen ${s.writeZen ? "checked" : ""}> <span>Open writing in focus mode <span class="faint">— when you start writing a draft or notes, the box takes the whole screen</span></span></label>
@@ -127,6 +132,7 @@ export async function mount(el, ctx, route, ui) {
   });
   on(el, "click", "[data-theme]", async (e, b) => { await ctx.saveSettings({ theme: b.dataset.theme }); render(); });
   on(el, "change", "[data-write-zen]", async (e, f) => { await ctx.saveSettings({ writeZen: f.checked }); toast(f.checked ? "Writing opens in focus mode" : "Writing opens in the page"); });
+  on(el, "change", "[data-lib-previews]", async (e, f) => { await ctx.saveSettings({ libraryPreviews: f.checked }); toast(f.checked ? "Cards show website previews" : "Previews hidden"); });
   on(el, "change", "[data-cork-autofit]", async (e, f) => { await ctx.saveSettings({ corkAutoFit: f.checked }); toast(f.checked ? "Pin text fits its card" : "Pin text keeps its size"); });
   // Strings: each chip saves as you pick it, and the board picks it up next time it draws.
   wireStringsBlock(el, ctx);

@@ -275,3 +275,19 @@ button.tag { cursor: pointer; }
 .triage-keys { margin: 0; text-align: center; }
 @media (max-width: 520px) { .triage-actions { grid-template-columns: repeat(2, 1fr); } .triage-actions .btn.primary { grid-column: span 2; order: -1; } .triage-keys { display: none; } }
 @keyframes triage-in { from { transform: translateY(8px) scale(.98); opacity: 0; } }
+
+/* Library: filter and sort bars, website previews on cards, compact rows. */
+.lib-bar { margin: 4px -16px 10px; }
+.lib-bar .lib-filters { margin: 0 0 6px; padding: 0 16px; }
+.src-card .src-pv { float: right; width: 92px; aspect-ratio: 1.6; margin: 0 0 6px 12px; border-radius: 6px; object-fit: cover; background: var(--surface-2); }
+.src-card .src-pv:not(.loaded), .src-meta .pv-icon:not(.loaded) { visibility: hidden; }
+.src-card .src-pv:is(.missing, .elsewhere), .src-meta .pv-icon:is(.missing, .elsewhere) { display: none; }
+.src-meta .pv-icon { width: 14px; height: 14px; border-radius: 3px; object-fit: contain; vertical-align: -2px; margin-right: 5px; }
+.src-pv-desc { font-size: 13px; line-height: 1.4; color: var(--ink-2); margin-top: 5px; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.src-card.has-pv .src-main::after { content: ""; display: block; clear: both; }
+@media (min-width: 560px) { .src-card .src-pv { width: 128px; } }
+.lib-compact .src-card { margin-bottom: 6px; }
+.lib-compact .src-main { padding-top: 9px; padding-bottom: 9px; }
+.lib-compact :is(.src-why, .src-thought, .src-pv-desc, .src-img, .src-pv) { display: none; }
+.lib-compact .src-tags { margin-top: 3px; }
+.lib-compact .src-actions { padding-top: 0; padding-bottom: 8px; }

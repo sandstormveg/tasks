@@ -1,5 +1,5 @@
 {
- "source": "sandstormveg/Journal_system@7dbaf27de6a7",
+ "source": "sandstormveg/Journal_system@405ca309a0f9",
  "files": [
   "data-template/.claude/skills/journal-steward/SKILL.md",
   "data-template/.gitattributes",
@@ -54,6 +54,7 @@
   "src/core/ics.js",
   "src/core/ids.js",
   "src/core/infodex.js",
+  "src/core/library-sort.js",
   "src/core/markdown.js",
   "src/core/merge.js",
   "src/core/metarecord.js",

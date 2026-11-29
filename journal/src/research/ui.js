@@ -10,6 +10,7 @@ import {
 import { lookupDoi } from "./lookup.js";
 import { makePin, makeString, placeNear, defaultSize, boardParts } from "../core/boards.js";
 import { suggestHomes, homesFrom } from "../core/deposit.js";
+import { previewFor } from "../core/library-sort.js";
 import { saveImages, imageOf, imagePinSize, imagesFrom } from "./images.js";
 import { formatted } from "../ui/textformat.js";
 import { writingBox as sharedWritingBox } from "../ui/writing.js";
@@ -24,15 +25,19 @@ const NEXT = {
   dropped: [["to-read", "To read"]],
 };
 
-export function sourceCard(s, { actions = true, extra = "" } = {}) {
+// preview: show the website preview the research tool saved (picture, site icon, a line of
+// description) when the Settings switch is on; a card without one looks as it always did.
+export function sourceCard(s, { actions = true, extra = "", preview = false } = {}) {
   const by = [formatAuthors(s.authors), s.year].filter(Boolean).join(", ");
-  return html`<div class="src-card" data-id="${s.id}">
+  const pv = preview && !imageOf(s) ? previewFor(s) : null;
+  return html`<div class="src-card${pv ? " has-pv" : ""}" data-id="${s.id}">
     <a class="src-main" href="#/source/${s.id}">
       ${imageOf(s) ? html`<img class="src-img" data-media="${imageOf(s).thumb || imageOf(s).path}" data-fallback="${imageOf(s).path}" alt="" loading="lazy">` : ""}
+      ${pv?.image ? html`<img class="src-pv" data-media="${pv.image}" alt="" loading="lazy">` : ""}
       <div class="src-title">${s.favourite ? html`<span class="fav" aria-label="Favourite">${raw(icon("star"))}</span>` : ""}${s.title || s.url}</div>
-      <div class="src-meta">${[s.site, by, s.kind && s.kind !== "article" ? KINDS[s.kind] : ""].filter(Boolean).join(" · ")}</div>
+      <div class="src-meta">${pv?.icon ? html`<img class="pv-icon" data-media="${pv.icon}" alt="">` : ""}${[s.site || pv?.site, by, s.kind && s.kind !== "article" ? KINDS[s.kind] : ""].filter(Boolean).join(" · ")}</div>
       ${s.tags?.length ? html`<div class="src-tags">${s.tags.map((t) => html`<span class="tag">#${t}</span>`)}</div>` : ""}
-      ${s.why ? html`<div class="src-why">${formatted(s.why)}</div>` : ""}
+      ${s.why ? html`<div class="src-why">${formatted(s.why)}</div>` : pv?.description ? html`<div class="src-pv-desc">${pv.description}</div>` : ""}
       ${s.kind === "thought" && s.body ? html`<div class="src-thought">${s.body.slice(0, 280)}${s.body.length > 280 ? "…" : ""}</div>` : ""}
     </a>
     ${actions && NEXT[s.status]?.length ? html`<div class="src-actions">${NEXT[s.status].map(([st, label]) => html`<button class="btn small ${st === "dropped" ? "ghost" : ""}" data-act="move" data-id="${s.id}" data-to="${st}">${label}</button>`)}</div>` : ""}
