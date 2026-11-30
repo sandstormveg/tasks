@@ -136,8 +136,18 @@ export function payout(q, proofType = q.proof?.type) {
   return Math.round(base * (PROOF_RATE[proofType] ?? PROOF_RATE.honor));
 }
 
+// Daily and trainer quests close with their day. Anything else you've accepted stays
+// in hand past its date: it reads as overdue and can still be turned in (Silica, 2026-11-30).
+const CLOSES_WITH_DAY = new Set(["endurance", "journal", "training", "test"]);
+export const keepsPastDue = (q) => q.status === "accepted" && q.giver !== "trainer" && !CLOSES_WITH_DAY.has(q.origin);
+
 export function isExpired(q, today) {
-  return OPEN.has(q.status) && !!q.expires && q.expires.slice(0, 10) < today;
+  return OPEN.has(q.status) && !!q.expires && q.expires.slice(0, 10) < today && !keepsPastDue(q);
+}
+
+/** Accepted, past its date, and still open to hand in. */
+export function isOverdue(q, today) {
+  return keepsPastDue(q) && !!q.expires && q.expires.slice(0, 10) < today;
 }
 
 /** Board order: inferred and guild-master quests first, then soonest deadline, then newest. */
@@ -148,6 +158,7 @@ export function boardOrder(a, b) {
 
 /** Turn in: the quest with its evidence, stamped and paid. */
 export function complete(q, { proofType, evidence = {}, at }) {
+  if (q.expires && at && localDay(at) > q.expires.slice(0, 10)) evidence = { ...evidence, late: true };
   if (hasObjectives(q)) return { ...q, status: "done", completed: at, evidence: { type: "objectives", done: objectiveCount(q).done, ...evidence }, xp: objectiveXp(q).earned };
   return { ...q, status: "done", completed: at, evidence: { type: proofType, ...evidence }, xp: payout(q, proofType) };
 }

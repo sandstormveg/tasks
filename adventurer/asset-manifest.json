@@ -1,5 +1,5 @@
 {
- "version": "7c33f4e55bed",
+ "version": "ad095dddc6a5",
  "files": [
   "./",
   "fonts/caveat-700.woff2",
@@ -16,6 +16,7 @@
   "src/app.js",
   "src/core/achievements.js",
   "src/core/balance.js",
+  "src/core/checkin.js",
   "src/core/coach.js",
   "src/core/endurance.js",
   "src/core/forge.js",
@@ -36,6 +37,7 @@
   "src/core/tasklink.js",
   "src/core/voicepack.js",
   "src/core/workouts.js",
+  "src/data/checkin.js",
   "src/data/github.js",
   "src/data/health.js",
   "src/data/media.js",

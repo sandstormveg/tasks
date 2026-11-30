@@ -113,8 +113,9 @@ export function autoProgress(quests, { history = [], research = null, now }) {
 }
 
 /** Marks one objective done by Silica (a tick, a check-in, counted reps, a linked journal day). */
-export function markDone(q, id, { refs = [], at }) {
-  return { ...q, progress: { ...q.progress, [id]: { at, by: "you", ...(refs.length ? { refs } : {}) } } };
+// anyway: ticked by hand although its own check (a record, a check-in, a count) didn't happen.
+export function markDone(q, id, { refs = [], at, anyway = false }) {
+  return { ...q, progress: { ...q.progress, [id]: { at, by: "you", ...(refs.length ? { refs } : {}), ...(anyway ? { anyway: true } : {}) } } };
 }
 export function unmark(q, id) {
   const { [id]: _, ...rest } = q.progress || {};
