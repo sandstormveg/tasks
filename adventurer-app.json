@@ -1,6 +1,6 @@
 {
-  "versionCode": 4,
-  "versionName": "4",
-  "url": "https://github.com/sandstormveg/tasks/releases/download/adventurer-app-4/Adventurer.apk",
-  "notes": "Reps camera asks for permission; watch workouts of any type count; Allow workouts prompt; claim endurance from the day's steps."
+  "versionCode": 5,
+  "versionName": "5",
+  "url": "https://github.com/sandstormveg/tasks/releases/download/adventurer-app-5/Adventurer.apk",
+  "notes": "Automatic check-ins: the phone notices when you reach a quest place, even with the app closed (Settings > Automatic check-ins)."
 }

@@ -9,6 +9,7 @@ import { primerEntries, sortPrimer } from "../core/primer.js";
 import { speak, voices, bestVoice, hasClips } from "../ui/voice.js";
 import { PACKS } from "../core/voicepack.js";
 import { coachVoice } from "../ui/coach.js";
+import { canAutoCheckin, requestAlways } from "../data/checkin.js";
 import { canSignIn, startSignIn, awaitSignIn, cancelSignIn, checkUpdate, installUpdate } from "../data/shell.js";
 
 const when = (iso) => {
@@ -125,6 +126,7 @@ export async function mount(el, ctx, route, ui) {
       <fieldset><legend>Training coach</legend>
         <label class="check"><input type="checkbox" name="coachVoice" ${s.coachVoice ? "checked" : ""}> Coach's voice: he counts your reps, calls the tempo, cues your form and calls your rest out loud (tap his portrait to hush)</label>
         <label class="check"><input type="checkbox" name="trainingReminders" ${s.trainingReminders !== false ? "checked" : ""}> Training reminders: Brass pings at 18:00 if today's set is still waiting</label>
+        ${canAutoCheckin() ? html`<label class="check"><input type="checkbox" name="autoCheckin" ${s.autoCheckin ? "checked" : ""}> Automatic check-ins: the phone notices when you reach a quest place, even with the app closed, and the Guild credits it next time it opens (needs location "Allow all the time"; only the quest places are kept, never where you are)</label>` : ""}
         <label class="check"><input type="checkbox" name="journalNudge" ${s.journalNudge !== false ? "checked" : ""}> Journal nudge: Quicksilver pings between 21:00 and 23:00 if you haven't written today (Android app; it only sees whether an entry exists)</label>
         ${ctx.store.lastWorkout ? html`<p class="small muted">Last watch workout seen: ${ctx.store.lastWorkout.name}, ${new Date(ctx.store.lastWorkout.start).toLocaleString("en-AU", { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })}.</p>` : html`<p class="small muted">No watch workout seen yet. Once your watch's workouts reach Health Connect, the newest shows here.</p>`}
         ${workoutStatus(ctx.store.lastImport)}
@@ -195,13 +197,18 @@ export async function mount(el, ctx, route, ui) {
     if (a === "update") return runUpdate(e.target.dataset.url);
     if (a === "forget" && await confirmSheet("Forget the token saved on this device?", { confirm: "Forget" })) { ctx.store.setSecrets({ githubToken: "" }); ctx.forgetNoticesAuth(); draw(); }
   });
-  el.addEventListener("submit", (e) => {
+  el.addEventListener("submit", async (e) => {
     e.preventDefault();
     const f = Object.fromEntries(new FormData(e.target));
+    let autoCheckin = !!f.autoCheckin;
+    if (autoCheckin && !ctx.settings().autoCheckin) {
+      const st = await requestAlways();
+      if (!st?.background) { autoCheckin = false; toast('Automatic check-ins need location set to "Allow all the time" for Adventurer.', { error: true, timeout: 8000 }); }
+    }
     const [owner, repo] = String(f.repo || "").split("/").map((x) => x.trim());
     if (!owner || !repo) return toast("Repo should look like owner/name.", { error: true });
     ctx.store.setSettings({ owner, repo, folder: (f.folder || "quests").trim().replace(/^\/+|\/+$/g, "") || "quests",
-      relay: !!f.relay, relayName: (f.relayName || "Joy").trim().slice(0, 24) || "Joy", chattiness: f.chattiness, voice: !!f.voice, ...voiceOpts(f), ...coachOpts(f), autoSync: !!f.autoSync, trainingReminders: !!f.trainingReminders, theme: f.theme === "hall" ? "hall" : "", journalNudge: !!f.journalNudge });
+      relay: !!f.relay, relayName: (f.relayName || "Joy").trim().slice(0, 24) || "Joy", chattiness: f.chattiness, voice: !!f.voice, ...voiceOpts(f), ...coachOpts(f), autoSync: !!f.autoSync, trainingReminders: !!f.trainingReminders, theme: f.theme === "hall" ? "hall" : "", journalNudge: !!f.journalNudge, autoCheckin });
     if (f.token?.trim()) ctx.store.setSecrets({ githubToken: f.token.trim() });
     const prof = ctx.store.profile();
     if (prof.sex !== f.sex || (prof.ageBand || "") !== f.ageBand) ctx.store.setStats({ profile: { sex: f.sex, ageBand: f.ageBand || undefined } });

@@ -7,6 +7,8 @@
 import { Store, sync, writeSteps, writePrimerSwitchOff } from "./data/store.js";
 import { QuestRemote } from "./data/github.js";
 import { health, readDelta } from "./data/health.js";
+import { takeHits, setTargets } from "./data/checkin.js";
+import { checkinTargets, applyHits } from "./core/checkin.js";
 import { setNoticesAuth, clearNoticesAuth as clearNoticesAuthPlugin, requestNotify, notify } from "./data/notices.js";
 import { attributeStats, totalXp, levelOf, streak } from "./core/stats.js";
 import { isExpired, OPEN, payout, localDay } from "./core/quests.js";
@@ -78,7 +80,17 @@ export function createContext(host) {
     },
     syncing: false,
     importing: false,
+    /** Credits quest places the phone noticed while the app was closed, then refreshes what it watches. */
+    async autoCheckin() {
+      if (!ctx.settings().autoCheckin) return;
+      const hits = await takeHits();
+      const done = applyHits(store.all(), hits);
+      for (const q of done) store.put(q);
+      if (done.length) toast(done.length === 1 ? `📍 Checked in automatically: “${done[0].title}”.` : `📍 ${done.length} automatic check-ins credited.`, { timeout: 6000 });
+      await setTargets(checkinTargets(store.all()));
+    },
     async syncNow() {
+      await ctx.autoCheckin().catch(() => {});
       const { token } = ctx.token();
       if (!token || ctx.syncing || !navigator.onLine) return;
       ctx.syncing = true;
@@ -99,7 +111,7 @@ export function createContext(host) {
         ctx.syncing = false;
         store.emit({ op: "sync-end" });
       }
-      if (synced) { ctx.checkEndurance(); ctx.checkJournal(); ctx.importWorkouts().catch(() => {}); }
+      if (synced) { ctx.autoCheckin().catch(() => {}); ctx.checkEndurance(); ctx.checkJournal(); ctx.importWorkouts().catch(() => {}); }
     },
     /** Quests with expiry applied (an open quest past its date reads as expired, and is saved so). */
     quests() {

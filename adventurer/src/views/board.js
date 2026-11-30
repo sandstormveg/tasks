@@ -6,7 +6,7 @@
 // photo, journal day, or your word). Accepting puts it on the task list.
 
 import { html, sheet, toast, errorToast, promptSheet } from "../ui/dom.js";
-import { OPEN, DIFFICULTY, PROOF_LABEL, PROOFS, EXERCISES, boardOrder, newId, complete, payout } from "../core/quests.js";
+import { OPEN, DIFFICULTY, PROOF_LABEL, PROOFS, EXERCISES, boardOrder, newId, complete, payout, isOverdue } from "../core/quests.js";
 import { greet, seedOf, proofTip, stamped, filedRequest, inferredIntro, cheerAccept, cheerTurnIn, cheerLevel, sayAbandon, sayFailed, questPitch } from "../core/relay.js";
 import { questMap, mappable } from "../ui/questmap.js";
 import { openEncounter } from "../ui/encounter.js";
@@ -105,7 +105,7 @@ export async function mount(el, ctx, route, ui) {
           <span class="reward">+${payout(q)} XP</span></div>
         <div class="quest-title">${q.title}</div>
         ${q.origin === "inferred" && q.why ? html`<div class="why">${q.why}</div>` : q.brief ? html`<div class="brief">${q.brief}</div>` : ""}
-        <div class="quest-foot"><span>${hasObjectives(q) ? `☑ ${objectiveCount(q).done}/${objectiveCount(q).total} objectives` : PROOF_LABEL[q.proof.type]}</span>${q.encounter ? html`<span>${q.encounter.type === "chest" ? "📦 chest" : "📜 scholar"}</span>` : ""}${q.expires ? html`<span>⏳ ${q.expires}</span>` : ""}${tasks.length ? html`<span>⛓ ${tasks.length} task${tasks.length > 1 ? "s" : ""}</span>` : ""}
+        <div class="quest-foot"><span>${hasObjectives(q) ? `☑ ${objectiveCount(q).done}/${objectiveCount(q).total} objectives` : PROOF_LABEL[q.proof.type]}</span>${q.encounter ? html`<span>${q.encounter.type === "chest" ? "📦 chest" : "📜 scholar"}</span>` : ""}${q.expires ? html`<span class="${isOverdue(q, ctx.today()) ? "overdue" : ""}">⏳ ${q.expires}${isOverdue(q, ctx.today()) ? " · overdue" : ""}</span>` : ""}${tasks.length ? html`<span>⛓ ${tasks.length} task${tasks.length > 1 ? "s" : ""}</span>` : ""}
           ${ctx.taskDone(q) ? html`<span class="status ready">✓ task done · turn in</span>` : q.status !== "posted" ? html`<span class="status">${q.status}</span>` : ""}</div>
       </button>`;
     }
@@ -238,11 +238,11 @@ async function openQuest(ctx, q) {
         ${hasObjectives(q) ? html`<dt>Reward</dt><dd>+${objectiveXp(q).potential} XP${objectiveXp(q).bonus ? html` <span class="muted">(+${objectiveXp(q).bonus} bonus)</span>` : ""}</dd>` : html`<dt>Reward</dt><dd>+${payout(q)} XP${q.proof.type !== "honor" ? html` <span class="muted">(+${payout(q, "honor")} on your word alone)</span>` : ""}</dd>`}
         ${hasObjectives(q) ? "" : html`<dt>Proof</dt><dd>${PROOF_LABEL[q.proof.type]}<button class="info-tip" type="button" data-tip aria-label="How this proof works" title="${proofTip(q)}">ⓘ</button>${q.proof.type === "reps" ? ` · ${q.proof.count} ${q.proof.exercise}` : q.proof.type === "jog" ? ` · ${q.proof.steps.toLocaleString()} steps` : q.proof.type === "gps" ? ` · ${q.proof.target.place || "marked spot"}` : ""}</dd>`}
         ${Object.keys(q.attributes).length || q.skills ? html`<dt>Trains</dt><dd>${[...Object.keys(q.attributes).map((a) => a.toUpperCase()), ...Object.keys(q.skills || {}).map((id) => ctx.store.skills().find((k) => k.id === id)?.name || id)].join(" · ")}</dd>` : ""}
-        ${q.expires ? html`<dt>Closes</dt><dd>${q.expires}</dd>` : ""}
+        ${q.expires ? html`<dt>Closes</dt><dd>${q.expires}${isOverdue(q, ctx.today()) ? html` <span class="muted">· past its date, and you can still turn it in</span>` : ""}</dd>` : ""}
         <dt>Posted by</dt><dd>${q.giver === "guildmaster" ? "the guild master" : q.giver === "relay" ? s.relayName : q.giver === "board" ? "the board" : "you"}</dd>
         ${tasks.length ? html`<dt>Tasks</dt><dd>${tasks.map((t) => html`<div>⛓ ${t.title || t.id}</div>`)}</dd>` : ""}
         ${q.link ? html`<dt>About</dt><dd><a href="${q.link}" target="_blank" rel="noopener">Read about it</a></dd>` : ""}
-        ${ev ? html`<dt>${ev.type === "failed" ? "Handed in" : "Turned in"}</dt><dd>${(q.completed || "").slice(0, 10)} · ${PROOF_LABEL[ev.type]}${ev.reps ? ` · ${ev.reps} reps` : ""}${ev.distance != null ? ` · ${ev.distance} m away` : ""}${ev.note ? html`<div class="muted">${ev.type === "failed" ? "Lesson: " : ""}${ev.note}</div>` : ""} · +${q.xp} XP</dd>` : ""}
+        ${ev ? html`<dt>${ev.type === "failed" ? "Handed in" : "Turned in"}</dt><dd>${(q.completed || "").slice(0, 10)}${ev.late ? " (late)" : ""} · ${PROOF_LABEL[ev.type]}${ev.reps ? ` · ${ev.reps} reps` : ""}${ev.distance != null ? ` · ${ev.distance} m away` : ""}${ev.note ? html`<div class="muted">${ev.type === "failed" ? "Lesson: " : ""}${ev.note}</div>` : ""} · +${q.xp} XP</dd>` : ""}
       </dl>
       ${hasObjectives(q) ? objectiveList(q) : ""}
       ${q.encounter && q.status !== "done" ? html`<p class="notice">${q.encounter.type === "chest" ? "📦 Something's waiting there: a chest, opened when you check in." : "📜 Someone's waiting there: a scholar, met when you check in."}</p>` : ""}
@@ -253,7 +253,7 @@ async function openQuest(ctx, q) {
       ${q.status === "declined" || q.status === "expired" || (q.status === "failed" && q.origin !== "training" && q.origin !== "test") ? html`<button class="btn" data-a="repost">Put back on the board</button>` : ""}
       ${q.status === "accepted" && q.giver !== "trainer" ? html`<div class="sheet-more"><button class="btn ghost small" data-a="abandon">Abandon</button><button class="btn ghost small" data-a="fail">Hand in as failed</button></div>` : ""}`,
     setup: (d, close) => {
-      d.addEventListener("click", (e) => { if (e.target.closest("[data-tip]")) return toast(proofTip(q), { timeout: 7000 }); const a = e.target.closest("[data-a]"); if (a) close(a.dataset.a); if (e.target.closest("[data-map]")) close("map"); const o = e.target.closest("[data-obj]"); if (o) close(`obj:${o.dataset.obj}`); });
+      d.addEventListener("click", (e) => { if (e.target.closest("[data-tip]")) return toast(proofTip(q), { timeout: 7000 }); const a = e.target.closest("[data-a]"); if (a) close(a.dataset.a); if (e.target.closest("[data-map]")) close("map"); const o = e.target.closest("[data-obj]"); if (o) close(`obj${o.hasAttribute("data-anyway") ? "!" : ":"}${o.dataset.obj}`); });
       if (s.voice) speak(pitch, s);
     },
   });
@@ -274,7 +274,7 @@ async function openQuest(ctx, q) {
       joySays(s, sayFailed());
     }
     else if (act === "turnin") await turnIn(ctx, q, q.proof.type);
-    else if (act?.startsWith("obj:")) { const next = await objectiveAction(ctx, q, act.slice(4)); return openQuest(ctx, next || ctx.quests().find((x) => x.id === q.id)); }
+    else if (act?.startsWith("obj:") || act?.startsWith("obj!")) { const next = await objectiveAction(ctx, q, act.slice(4), { anyway: act[3] === "!" }); return openQuest(ctx, next || ctx.quests().find((x) => x.id === q.id)); }
     else if (act === "encounter") await openEncounter(q, { taskTitle: ctx.taskTitle });
     else if (act === "map") { const id = await questMap([q], { focus: q.id }); if (id) openQuest(ctx, q); }
     else if (act === "honor") await turnIn(ctx, q, "honor");
@@ -358,22 +358,31 @@ function objectiveList(q) {
     <h4><span>Objectives · ${n.done}/${n.total}</span><span class="muted small">${x.earned} of ${x.potential + x.bonus} XP earned</span></h4>
     <ul>${q.objectives.map((o) => {
       const done = isDone(q, o), by = q.progress?.[o.id]?.by;
-      const act = !live || isAuto(o) ? "" : done ? (by === "you" ? html`<button class="btn small ghost" data-obj="${o.id}" aria-label="Untick">↺</button>` : "")
-        : html`<button class="btn small" data-obj="${o.id}">${{ gps: "Check in", reps: "Count", journal: "Link day" }[o.link?.system] || "Tick"}</button>`;
+      // Automatic and check-in objectives also get "Tick anyway", for when the check missed (a late sync, no GPS fix).
+      const anyway = isAuto(o) || o.link?.system === "gps";
+      const act = !live ? "" : done ? (by === "you" ? html`<button class="btn small ghost" data-obj="${o.id}" aria-label="Untick">↺</button>` : "")
+        : html`${isAuto(o) ? "" : html`<button class="btn small" data-obj="${o.id}">${{ gps: "Check in", reps: "Count", journal: "Link day" }[o.link?.system] || "Tick"}</button>`}${anyway ? html`<button class="btn small ghost" data-obj="${o.id}" data-anyway>Tick anyway</button>` : ""}`;
       return html`<li class="obj ${done ? "done" : ""} ${o.optional ? "optional" : ""}">
         <span class="obj-box" aria-hidden="true">${done ? "☑" : "☐"}</span>
         <div class="obj-main"><div><span class="obj-type" title="${o.type}">${OBJECTIVE_TYPES[o.type]}</span> ${o.text}${o.optional ? html` <span class="tag">bonus</span>` : ""}</div>
-          <div class="muted small">${done ? (by === "auto" ? "Found it: ticked off automatically" : "Done") : howItCompletes(o)}</div></div>
+          <div class="muted small">${done ? (by === "auto" ? "Found it: ticked off automatically" : q.progress[o.id].anyway ? "Ticked by hand" : "Done") : howItCompletes(o)}</div></div>
         <span class="obj-xp">+${o.xp}</span>${act}</li>`;
     })}</ul></section>`;
 }
 
 /** Does one objective's own step (tick, check-in, count, journal day) and saves it. Returns the updated quest. */
-async function objectiveAction(ctx, q, id) {
+async function objectiveAction(ctx, q, id, { anyway = false } = {}) {
   const o = q.objectives.find((x) => x.id === id);
-  if (!o || q.status !== "accepted" || isAuto(o)) return null;
+  if (!o || q.status !== "accepted") return null;
   const at = ctx.now();
-  if (isDone(q, o)) { const next = unmark(q, id); ctx.store.put(next); return next; }
+  if (isDone(q, o)) { if (q.progress[o.id].by !== "you") return null; const next = unmark(q, id); ctx.store.put(next); return next; }
+  if (anyway) {
+    const next = markDone(q, id, { at, anyway: true });
+    ctx.store.put(next);
+    if (ready(next) && !ready(q)) toast("All the required objectives are done. Turn it in when you're ready.", { timeout: 6000 });
+    return next;
+  }
+  if (isAuto(o)) return null;
   const l = o.link || {};
   let refs = [];
   if (l.system === "gps") {
