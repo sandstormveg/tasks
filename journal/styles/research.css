@@ -114,7 +114,7 @@ button.tag { cursor: pointer; }
 }
 .donut-dock.over { border-color: #00e5ff; box-shadow: 0 0 0 3px rgba(0, 229, 255, 0.35), 0 0 40px rgba(255, 43, 214, 0.35); }
 .donut {
-  --d: 132px; flex: none; width: var(--d); height: var(--d); position: relative; border: 0; padding: 0; background: none; cursor: pointer; border-radius: 50%;
+  --d: 150px; flex: none; width: var(--d); height: var(--d); position: relative; border: 0; padding: 0; background: none; cursor: pointer; border-radius: 50%;
   -webkit-tap-highlight-color: transparent;
 }
 .donut:focus-visible { outline: 3px solid #00e5ff; outline-offset: 4px; }
@@ -124,8 +124,8 @@ button.tag { cursor: pointer; }
   background:
     radial-gradient(circle at 50% 50%, transparent 0 33%, rgba(255, 255, 255, 0.35) 34%, transparent 40%, transparent 62%, rgba(0, 0, 0, 0.35) 70%),
     conic-gradient(from 0deg, #ff2bd6, #7a5cff, #00e5ff, #39ff88, #ffe600, #ff7a1a, #ff2bd6);
-  -webkit-mask: radial-gradient(circle, transparent 0 31%, #000 32% 69%, transparent 70%);
-  mask: radial-gradient(circle, transparent 0 31%, #000 32% 69%, transparent 70%);
+  -webkit-mask: radial-gradient(circle, transparent 0 26%, #000 27% 69%, transparent 70%);
+  mask: radial-gradient(circle, transparent 0 26%, #000 27% 69%, transparent 70%);
   filter: drop-shadow(0 0 10px rgba(255, 43, 214, 0.55)) drop-shadow(0 0 18px rgba(0, 229, 255, 0.35));
   animation: donut-spin 14s linear infinite;
 }
@@ -136,24 +136,57 @@ button.tag { cursor: pointer; }
     radial-gradient(circle at 80% 66%, #ffe600 0 2px, transparent 2.5px), radial-gradient(circle at 48% 84%, #00e5ff 0 2px, transparent 2.5px),
     radial-gradient(circle at 18% 60%, #ff2bd6 0 2px, transparent 2.5px), radial-gradient(circle at 60% 14%, #ff7a1a 0 1.6px, transparent 2px),
     repeating-linear-gradient(0deg, rgba(255, 255, 255, 0.10) 0 1px, transparent 1px 4px);
-  -webkit-mask: radial-gradient(circle, transparent 0 31%, #000 32% 69%, transparent 70%);
-  mask: radial-gradient(circle, transparent 0 31%, #000 32% 69%, transparent 70%);
+  -webkit-mask: radial-gradient(circle, transparent 0 26%, #000 27% 69%, transparent 70%);
+  mask: radial-gradient(circle, transparent 0 26%, #000 27% 69%, transparent 70%);
   animation: donut-spin 9s linear infinite reverse;
 }
 .donut-hole {
-  position: absolute; inset: 34%; border-radius: 50%; display: grid; place-items: center; color: #00e5ff;
+  position: absolute; inset: 28%; border-radius: 50%; display: grid; place-items: center; color: #00e5ff;
   background: radial-gradient(circle, color-mix(in srgb, #0b0f1a 80%, var(--surface)) 0 60%, transparent 100%);
   box-shadow: inset 0 0 12px rgba(0, 229, 255, 0.55);
 }
-.donut-hole svg { width: 26px; height: 26px; filter: drop-shadow(0 0 6px #00e5ff); transition: transform 0.25s; }
-.donut:hover .donut-hole svg, .donut-dock.over .donut-hole svg { transform: scale(1.25) rotate(90deg); }
-.donut-dock.over .donut-ring { animation-duration: 2s; }
-/* Eating: the donut gulps — a squash, a fast spin, a flash. */
+/* The face in the hole: big neon eyes, a smile that opens wide when there's food in the box. */
+.donut-face { width: 92%; height: 92%; overflow: visible; filter: drop-shadow(0 0 5px rgba(0, 229, 255, 0.8)); }
+.donut-face .eye { fill: #fff; }
+.donut-face .pupils { fill: #0b0f1a; transition: transform 0.12s ease-out; }
+.donut-face .donut-eyes { transform-box: fill-box; transform-origin: center; animation: donut-blink 4.8s infinite; }
+.donut-face .mouth-smile { fill: none; stroke: #00e5ff; stroke-width: 2.2; stroke-linecap: round; transition: opacity 0.15s; }
+.donut-face .mouth-open { fill: #ff2bd6; opacity: 0; transform-box: fill-box; transform-origin: center; transform: scale(0.3); transition: opacity 0.15s, transform 0.2s; }
+.donut-face .blush { fill: #ff2bd6; opacity: 0.35; }
+.donut:hover .mouth-smile, .donut-dock.hungry .mouth-smile, .donut-dock.over .mouth-smile { opacity: 0; }
+.donut:hover .mouth-open, .donut-dock.hungry .mouth-open, .donut-dock.over .mouth-open { opacity: 1; transform: scale(1); }
+.donut-dock.hungry .mouth-open { animation: donut-drool 0.9s infinite alternate ease-in-out; }
+/* Idle: it floats and its glow breathes; a glaze shine sweeps round. Hungry: it leans in and spins faster. */
+.donut { animation: donut-float 3.6s ease-in-out infinite; }
+.donut-glow { position: absolute; inset: -14%; border-radius: 50%; background: radial-gradient(circle, rgba(255, 43, 214, 0.35), rgba(0, 229, 255, 0.18) 45%, transparent 70%); animation: donut-breathe 3.6s ease-in-out infinite; }
+.donut-glaze { position: absolute; inset: 0; border-radius: 50%;
+  background: conic-gradient(from 0deg, transparent 0 70%, rgba(255, 255, 255, 0.55) 78%, transparent 86%);
+  -webkit-mask: radial-gradient(circle, transparent 0 40%, #000 44% 64%, transparent 68%); mask: radial-gradient(circle, transparent 0 40%, #000 44% 64%, transparent 68%);
+  animation: donut-spin 3.2s linear infinite; mix-blend-mode: screen; }
+.donut-dock.hungry .donut-ring, .donut-dock.over .donut-ring { animation-duration: 2s; }
+.donut-dock.hungry .donut { animation: donut-lean 1.2s ease-in-out infinite alternate; }
+/* Eating: a chomp — squash, fast spin, a flash — and crumbs fly. */
 .donut-dock.eating .donut { animation: donut-gulp 0.6s ease-out; }
-.donut-dock.eating .donut-ring { animation-duration: 0.9s; filter: drop-shadow(0 0 18px #ff2bd6) drop-shadow(0 0 28px #00e5ff); }
+.donut-dock.eating .donut-ring { animation-duration: 0.6s; filter: drop-shadow(0 0 18px #ff2bd6) drop-shadow(0 0 28px #00e5ff); }
+.donut-dock.eating .mouth-open { animation: donut-chomp 0.15s 4 alternate; opacity: 1; }
+.donut-crumbs { position: absolute; inset: 50%; pointer-events: none; }
+.donut-crumbs i { position: absolute; width: 7px; height: 4px; border-radius: 2px; left: -3px; top: -2px; animation: donut-crumb 0.85s cubic-bezier(.2, .7, .3, 1) forwards; }
+.donut-crumbs b { position: absolute; left: 50%; top: -20px; transform: translateX(-50%); white-space: nowrap; font: 800 15px/1 var(--font-ui); color: #fff;
+  text-shadow: 0 0 6px #ff2bd6, 0 0 12px #00e5ff; animation: donut-nom 1.1s ease-out forwards; }
 @keyframes donut-spin { to { transform: rotate(360deg); } }
-@keyframes donut-gulp { 0% { transform: scale(1); } 30% { transform: scale(0.86, 0.92); } 60% { transform: scale(1.08); } 100% { transform: scale(1); } }
-@media (prefers-reduced-motion: reduce) { .donut-ring, .donut-sprinkles { animation: none; } .donut-dock.eating .donut { animation: none; } }
+@keyframes donut-gulp { 0% { transform: scale(1); } 30% { transform: scale(0.82, 0.9) rotate(-4deg); } 60% { transform: scale(1.12) rotate(3deg); } 100% { transform: scale(1); } }
+@keyframes donut-float { 0%, 100% { transform: translateY(0) rotate(0); } 50% { transform: translateY(-6px) rotate(2deg); } }
+@keyframes donut-breathe { 0%, 100% { opacity: 0.55; transform: scale(0.96); } 50% { opacity: 1; transform: scale(1.04); } }
+@keyframes donut-lean { from { transform: translateX(0) rotate(0); } to { transform: translateX(6px) rotate(6deg) scale(1.04); } }
+@keyframes donut-blink { 0%, 93%, 100% { transform: scaleY(1); } 96% { transform: scaleY(0.1); } }
+@keyframes donut-drool { from { transform: scale(0.85); } to { transform: scale(1.05, 1.15); } }
+@keyframes donut-chomp { from { transform: scale(1); } to { transform: scale(1.1, 0.15); } }
+@keyframes donut-crumb { from { transform: translate(0, 0) rotate(0); opacity: 1; } to { transform: translate(var(--x), var(--y)) rotate(var(--r)); opacity: 0; } }
+@keyframes donut-nom { 0% { opacity: 0; transform: translate(-50%, 8px) scale(0.6); } 25% { opacity: 1; transform: translate(-50%, -6px) scale(1.15); } 100% { opacity: 0; transform: translate(-50%, -34px) scale(1); } }
+@media (prefers-reduced-motion: reduce) {
+  .donut-ring, .donut-sprinkles, .donut-glaze, .donut-glow, .donut, .donut-face .donut-eyes, .donut-dock.hungry .donut, .donut-dock.hungry .mouth-open { animation: none; }
+  .donut-dock.eating .donut, .donut-dock.eating .mouth-open { animation: none; }
+}
 .donut-side { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
 .donut-kicker { font: 700 12px/1 var(--font-ui); letter-spacing: 0.12em; text-transform: uppercase; background: linear-gradient(90deg, #ff2bd6, #00e5ff); -webkit-background-clip: text; background-clip: text; color: transparent; }
 .donut-in { min-height: 84px; font-size: 15px; }
@@ -167,6 +200,30 @@ button.tag { cursor: pointer; }
 .src-file { display: inline-flex; gap: 6px; align-items: center; margin-bottom: 10px; }
 .src-files { display: flex; flex-wrap: wrap; gap: 6px; }
 .donut-held { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+
+/* Deposit and Library: the work in the middle, Marginalia to the side on a wide screen; on a phone she
+   follows the donut (the donut comes first). */
+.research-split { display: flex; flex-direction: column; gap: 4px; }
+.research-main { min-width: 0; }
+.research-aside { min-width: 0; }
+.research-aside .companion { margin: 0 0 10px; }
+@media (min-width: 960px) {
+  .research-split { display: grid; grid-template-columns: minmax(0, 1fr) 280px; gap: 22px; align-items: start; }
+  .research-aside { position: sticky; top: 12px; }
+  .research-aside .companion { flex-direction: column; padding: 12px; }
+  .research-aside .companion-body { flex: none; width: 100%; }
+  .research-aside .companion .portrait:not(.small) { width: 72px; height: 72px; }
+}
+@media (max-width: 959px) { .research-split:has([data-donut-dock]) .research-aside { order: 1; } .research-split:has([data-donut-dock]) .research-main { display: contents; } .research-split:has([data-donut-dock]) [data-donut-dock] { order: 0; } .research-split:has([data-donut-dock]) [data-list] { order: 2; } }
+.seek { border: 1px solid color-mix(in srgb, var(--warn) 40%, var(--line)); border-radius: 14px; padding: 10px 12px; margin-bottom: 12px; background: var(--surface); }
+.seek-label { display: flex; gap: 6px; align-items: center; font: 700 12px/1.2 var(--font-ui); letter-spacing: 0.06em; text-transform: uppercase; color: var(--warn); margin-bottom: 6px; }
+.seek-label svg { width: 14px; height: 14px; }
+.seek-in { width: 100%; }
+.seek-say { margin: 8px 0 4px; }
+.seek-hits { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.seek-hits li { line-height: 1.35; overflow-wrap: anywhere; }
+.seek-hits a { color: var(--ink); text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--warn) 60%, transparent); text-underline-offset: 3px; }
+.deposit-recent .deposit-more { display: flex; gap: 8px; flex-wrap: wrap; margin: 10px 0 4px; }
 .held-file { display: inline-flex; align-items: center; gap: 4px; }
 .corkboard-toggle { margin: 4px 0 6px; }
 .card-hit { cursor: default; } .card-boards { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }

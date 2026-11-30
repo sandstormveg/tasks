@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Research tool — bundled from sandstormveg/Journal_system (tools/research.mjs). inputs:672918fad9413dd7
+// Research tool — bundled from sandstormveg/Journal_system (tools/research.mjs). inputs:846dd0c269dfd6b7
 // Do not edit here; rebuild with `npm run bundle-cli` in the app repository.
 
 // tools/research.mjs
@@ -3257,8 +3257,9 @@ ${rel2}`);
       return pin;
     }
     case "previews": {
-      const boards = rest[0] ? [findBoard(rest[0])].filter(Boolean) : byType("board");
-      if (!boards.length) {
+      const library = !!a.library;
+      const boards = library ? [] : rest[0] ? [findBoard(rest[0])].filter(Boolean) : byType("board");
+      if (!library && !boards.length) {
         print(`No board ${rest[0] || ""}. Try \`boards\`.`);
         return null;
       }
@@ -3267,6 +3268,14 @@ ${rel2}`);
         return null;
       }
       const jobs = [];
+      if (library) {
+        const reading = { inbox: 1, "to-read": 1, reading: 1, read: 1 };
+        for (const s of Object.values(sourcesById)) {
+          if (s.deleted || !reading[s.status] || !isWebUrl(s.url) || s.preview?.url === s.url && !a.refresh) continue;
+          jobs.push({ rec: s, url: s.url, board: { title: "library" } });
+        }
+        if (Number(a.limit) > 0) jobs.splice(Number(a.limit));
+      }
       for (const b2 of boards) {
         for (const p of boardParts(records, b2.id).pins) {
           if (str(a.pin) && p.id !== a.pin) continue;
@@ -3561,7 +3570,7 @@ Boards:    boards \xB7 board <id | words> \xB7 curate <board>
            pin <board> --title \u2026 [--text \u2026] [--kind note|link|quote|source|card] [--url \u2026] [--source s-\u2026] [--card Q\u2026] [--near p-\u2026]
            pin <board> --kind frame --title \u2026 [--domain \u2026] [--perspective \u2026] [--scale \u2026] [--time \u2026]   (then --near <frame> to pin inside it)
            connect <board> <pin> <pin> [--label \u2026]
-           previews [board] [--pin p-\u2026] [--refresh] [--no-images]   (website previews; only the URL is sent)
+           previews [board] [--pin p-\u2026] [--refresh] [--no-images]   (website previews; only the URL is sent; --library [--limit N] for your reading)
            card [Q\u2026] \xB7 card --atlas <entry-id>
 Atlas:     atlas <words> [--atlas-dir <clone of atlas_infodex>] \u2014 searches its small index, never the whole repo
            pin <board> --kind card --atlas <entry-id>

@@ -1,5 +1,5 @@
 {
- "source": "sandstormveg/Journal_system@43d6c84e9ba5",
+ "source": "sandstormveg/Journal_system@f0b1ba47c261",
  "files": [
   "data-template/.claude/skills/journal-steward/SKILL.md",
   "data-template/.gitattributes",
@@ -45,6 +45,7 @@
   "src/core/csv.js",
   "src/core/curator.js",
   "src/core/dates.js",
+  "src/core/deposit-sort.js",
   "src/core/deposit.js",
   "src/core/exif.js",
   "src/core/experiments.js",
@@ -53,6 +54,7 @@
   "src/core/ics.js",
   "src/core/ids.js",
   "src/core/infodex.js",
+  "src/core/library-sort.js",
   "src/core/markdown.js",
   "src/core/merge.js",
   "src/core/metarecord.js",
@@ -84,6 +86,7 @@
   "src/research/atlas.js",
   "src/research/cards.js",
   "src/research/context.js",
+  "src/research/deposit-triage.js",
   "src/research/donut.js",
   "src/research/images.js",
   "src/research/lookup.js",

@@ -217,6 +217,13 @@ export function searchSources(sources, query) {
   });
 }
 
+const SHELF = { inbox: "Deposit", "to-read": "To read", reading: "Reading", read: "Read", dropped: "Dropped" };
+/** Marginalia's finder: the first `limit` matches as { id, title, shelf, kind }, and how many matched in all. */
+export function findSources(sources, query, limit = 8) {
+  const hits = searchSources(sources, query);
+  return { total: hits.length, hits: hits.slice(0, limit).map((s) => ({ id: s.id, title: s.title || s.url || "Untitled", shelf: SHELF[s.status] || s.status || "", kind: KINDS[s.kind] || s.kind || "" })) };
+}
+
 /** Tags with how many sources carry each, most used first. */
 export function tagCounts(sources) {
   const m = new Map();

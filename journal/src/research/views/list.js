@@ -13,7 +13,7 @@
 
 import { html, raw, on } from "../../ui/dom.js";
 import { icon } from "../../ui/icons.js";
-import { tagCounts, KINDS } from "../../core/sources.js";
+import { tagCounts, KINDS, findSources } from "../../core/sources.js";
 import { sourceCard, moveSource, addSheet, homesFor, fileTo } from "../ui.js";
 import { mountDonut } from "../donut.js";
 import { libraryState, marginaliaLines, seedOf } from "../../core/companions.js";
@@ -33,6 +33,28 @@ const savePref = (p, key = PREF) => { try { localStorage.setItem(key, JSON.strin
 const facetHas = (f, v) => (v === "unpinned" ? f.unpinned > 0 : v === "untagged" ? f.untagged > 0
   : v.startsWith("#") ? f.tags.some(([t]) => `#${t}` === v) : v.startsWith("kind:") ? f.kinds.some(([k]) => `kind:${k}` === v) : true);
 
+// Marginalia's finder: type and it searches everything you've kept (Deposit, Library, read and dropped)
+// on this device. Plain matching, no AI: nothing you type leaves the app.
+function mountSeek(box, ctx) {
+  box.innerHTML = String(html`<section class="seek" aria-label="Ask Marginalia to find something">
+    <label class="seek-label" for="seek-in">${raw(icon("search"))}Ask Marginalia to find…</label>
+    <input id="seek-in" class="input seek-in" type="search" data-seek-in placeholder="a word, an author, #tag" autocomplete="off">
+    <div class="seek-out" data-seek-out aria-live="polite"></div></section>`);
+  const input = box.querySelector("[data-seek-in]");
+  const out = box.querySelector("[data-seek-out]");
+  let t = 0;
+  const run = () => {
+    const q = input.value.trim();
+    if (!q) { out.innerHTML = ""; return; }
+    const { total, hits } = findSources(ctx.sources(), q);
+    out.innerHTML = String(total
+      ? html`<p class="small muted seek-say">${total === 1 ? "One on the shelves:" : `${total} on the shelves${total > hits.length ? `, the first ${hits.length}` : ""}:`}</p>
+        <ul class="seek-hits">${hits.map((h) => html`<li><a href="#/source/${h.id}">${h.title}</a> <span class="faint small">${[h.shelf, h.kind].filter(Boolean).join(" · ")}</span></li>`)}</ul>`
+      : html`<p class="small muted seek-say">Nothing by that name in the stacks. Try fewer words, or feed it to the donut.</p>`);
+  };
+  input.addEventListener("input", () => { clearTimeout(t); t = setTimeout(run, 120); });
+}
+
 export async function mount(el, ctx, route, ui) {
   const mode = route.tab === "inbox" ? "inbox" : "library";
   ui.setTitle(TITLES[mode]);
@@ -40,15 +62,17 @@ export async function mount(el, ctx, route, ui) {
   ui.setActions(mode === "inbox" ? "" : html`<button class="btn small primary" data-act="add">${raw(icon("plus"))}Add</button>`);
   let filter = route.query.filter || OLD[route.path] || "unread"; // library: unread | read | all | fav | dropped | #tag
   ui.onAction((e, b) => { if (b.dataset.act === "add") addSheet(ctx, { status: mode === "inbox" ? "inbox" : filter === "read" ? "read" : "to-read" }); });
-  // The Deposit opens on the everything donut; the list redraws beneath it without touching what you're typing.
-  let listEl = el;
-  if (mode === "inbox") {
-    el.innerHTML = '<div data-companion-box></div><div data-donut-dock></div><div data-list></div>';
-    mountDonut(el.querySelector("[data-donut-dock]"), ctx);
-    listEl = el.querySelector("[data-list]");
-  }
+  // The Deposit opens on the everything donut, front and centre; the list redraws beneath it without
+  // touching what you're typing. Marginalia sits to the side (below the donut on a phone), in both the
+  // Deposit and the Library, with a finder that searches everything you've kept.
+  ui.wide?.(true);
+  el.innerHTML = `<div class="research-split"><div class="research-main">${mode === "inbox" ? "<div data-donut-dock></div>" : ""}<div data-list></div></div>
+    <aside class="research-aside" aria-label="Marginalia"><div data-companion-box></div><div data-seek></div></aside></div>`;
+  if (mode === "inbox") mountDonut(el.querySelector("[data-donut-dock]"), ctx);
+  const listEl = el.querySelector("[data-list]");
+  mountSeek(el.querySelector("[data-seek]"), ctx);
 
-  // Marginalia, at the Deposit's door: the library's state from templates (no AI), redrawn only when it changes.
+  // Marginalia: the library's state from templates (no AI), redrawn only when it changes.
   let said = "";
   const companion = () => {
     const box = el.querySelector("[data-companion-box]");
@@ -63,7 +87,8 @@ export async function mount(el, ctx, route, ui) {
   };
 
   // Deposit state: how it's grouped and filtered, and which cards are ticked in Select.
-  const pref = { view: "pinned", order: "new", filter: "", ...loadPref() };
+  // `all` false: the Deposit shows just the three newest things, with the whole pile a tap away.
+  const pref = { view: "pinned", order: "new", filter: "", all: false, ...loadPref() };
   if (!VIEWS[pref.view]) pref.view = "pinned";
   if (!ORDERS[pref.order]) pref.order = "new";
   let selecting = false;
@@ -95,6 +120,18 @@ export async function mount(el, ctx, route, ui) {
     const card = (s) => (selecting
       ? html`<label class="deposit-pick ${picked.has(s.id) ? "on" : ""}"><input type="checkbox" data-pick="${s.id}" ${picked.has(s.id) ? "checked" : ""}>${sourceCard(s, { actions: false, preview: previews() })}</label>`
       : sourceCard(s, { extra: homes(s), preview: previews() }));
+    // Just the latest three: what you dropped in a moment ago, and a way to the rest.
+    if (!pref.all && !selecting) {
+      const latest = depositItems(all, { order: "new", pinned }).slice(0, 3);
+      const more = facets.total - latest.length;
+      return html`<div class="deposit-recent">
+        <div class="section-title">Just deposited <span class="faint">· ${facets.total} waiting</span></div>
+        ${latest.map(card)}
+        <div class="deposit-more">
+          <button class="btn small" data-dep="show-all">${more > 0 ? `Show all ${facets.total}` : "Sorting tools"}</button>
+          <button class="btn small primary" data-dep="triage">${raw(icon("sparkle"))}Sort one at a time</button>
+        </div></div>`;
+    }
     const chip = (key, val, label, n) => html`<button class="chip ${pref[key] === val ? "on" : ""}" data-pref="${key}" data-val="${val}" aria-pressed="${pref[key] === val}">${label}${n != null ? html` <span class="faint">${n}</span>` : ""}</button>`;
     const onBoards = facets.total - facets.unpinned;
     const bar = html`<div class="deposit-bar">
@@ -104,6 +141,7 @@ export async function mount(el, ctx, route, ui) {
         <button class="btn primary small" data-dep="triage">${raw(icon("sparkle"))}Sort one at a time</button>
         <button class="btn small ${selecting ? "on" : ""}" data-dep="select" aria-pressed="${selecting}">${raw(icon("check"))}${selecting ? "Done selecting" : "Select"}</button>
         ${onBoards && !selecting ? html`<button class="btn small" data-dep="clear-pinned" title="Each is already pinned on a board">Clear the ${onBoards} on boards</button>` : ""}
+        ${selecting ? "" : html`<button class="btn small ghost" data-dep="show-latest">Just the latest 3</button>`}
       </div>
       <div class="chips scroll deposit-chips">${Object.entries(VIEWS).map(([k, l]) => chip("view", k, l))}<span class="chip-sep"></span>${Object.entries(ORDERS).map(([k, l]) => chip("order", k, l))}</div>
       <div class="chips scroll deposit-chips">
@@ -164,7 +202,7 @@ export async function mount(el, ctx, route, ui) {
   }
 
   function render() {
-    if (mode === "inbox") companion();
+    companion();
     const all = ctx.sources();
     let body;
     if (mode === "inbox") {
@@ -210,7 +248,8 @@ export async function mount(el, ctx, route, ui) {
   on(listEl, "change", "[data-pick]", (e, b) => { if (b.checked) picked.add(b.dataset.pick); else picked.delete(b.dataset.pick); render(); });
   on(listEl, "click", "[data-dep]", async (e, b) => {
     const t = b.dataset.dep;
-    if (t === "select") { selecting = !selecting; picked.clear(); render(); }
+    if (t === "show-all" || t === "show-latest") { pref.all = t === "show-all"; savePref(pref); render(); }
+    else if (t === "select") { selecting = !selecting; picked.clear(); render(); }
     else if (t === "all") { const ids = visible().map((s) => s.id); if (picked.size === ids.length) picked.clear(); else ids.forEach((id) => picked.add(id)); render(); }
     else if (t === "clear-pinned") { const pinned = boardsBySource(ctx.records()); await moveMany(ctx, visible().filter((s) => pinned[s.id]?.length).map((s) => s.id), "leave"); }
     else if (t === "triage") {

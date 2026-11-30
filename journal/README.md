@@ -5,4 +5,4 @@ generated from `sandstormveg/Journal_system` by `tools/install-into.mjs` and rep
 
     node tools/install-into.mjs <this folder> --host tasks
 
-Source: `sandstormveg/Journal_system@405ca309a0f9`. Journal data never lives here: it's on your devices and in your private data repo.
+Source: `sandstormveg/Journal_system@f0b1ba47c261`. Journal data never lives here: it's on your devices and in your private data repo.
