@@ -114,11 +114,40 @@ export async function depositAnything(ctx, { text = "", files = [], attach = fal
 
 const READ_CLIPBOARD = typeof navigator !== "undefined" && !!navigator.clipboard?.read;
 
+// The donut has a face: eyes that follow your pointer, a mouth that opens when there's something to eat,
+// and a chomp, a spray of crumbs and a "nom" when it eats. All CSS and a few spans; reduced motion stills it.
+const FACE = `<svg class="donut-face" viewBox="0 0 40 40" aria-hidden="true">
+  <g class="donut-eyes"><circle class="eye" cx="13" cy="16" r="5"/><circle class="eye" cx="27" cy="16" r="5"/>
+    <g class="pupils"><circle cx="13" cy="16" r="2.3"/><circle cx="27" cy="16" r="2.3"/></g></g>
+  <path class="mouth-smile" d="M13 26q7 6 14 0"/><ellipse class="mouth-open" cx="20" cy="27" rx="5.5" ry="4.5"/>
+  <circle class="blush" cx="8" cy="23" r="2.4"/><circle class="blush" cx="32" cy="23" r="2.4"/></svg>`;
+const NOMS = ["nom!", "nom nom", "*crunch*", "yum", "mmm, sources", "delicious", "om nom"];
+const CRUMB_COLOURS = ["#ff2bd6", "#00e5ff", "#39ff88", "#ffe600", "#ff7a1a", "#fff"];
+const STILL = () => typeof matchMedia !== "undefined" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+/** A burst of crumbs and a floating word from the donut. */
+function crumbs(box, word) {
+  if (!box || STILL()) return;
+  for (let i = 0; i < 14; i++) {
+    const c = document.createElement("i");
+    const a = (Math.PI * 2 * i) / 14 + Math.random() * 0.4;
+    const d = 46 + Math.random() * 40;
+    c.style.cssText = `--x:${Math.cos(a) * d}px;--y:${Math.sin(a) * d}px;--r:${Math.random() * 360}deg;background:${CRUMB_COLOURS[i % CRUMB_COLOURS.length]}`;
+    box.append(c);
+    setTimeout(() => c.remove(), 900);
+  }
+  const w = document.createElement("b");
+  w.textContent = word;
+  box.append(w);
+  setTimeout(() => w.remove(), 1100);
+}
+
 /** The donut panel, mounted once into `el`. */
 export function mountDonut(el, ctx) {
   el.innerHTML = String(html`<section class="donut-dock" aria-label="Add anything to your Deposit">
     <button type="button" class="donut" data-donut aria-label="Add anything — tap to paste or pick files">
-      <span class="donut-ring"></span><span class="donut-sprinkles"></span><span class="donut-hole">${raw(icon("plus"))}</span>
+      <span class="donut-glow"></span><span class="donut-ring"></span><span class="donut-glaze"></span><span class="donut-sprinkles"></span>
+      <span class="donut-hole">${raw(FACE)}</span><span class="donut-crumbs" data-donut-crumbs></span>
     </button>
     <div class="donut-side">
       <div class="donut-kicker">The everything donut</div>
@@ -146,7 +175,23 @@ export function mountDonut(el, ctx) {
   // Files picked or dropped while there's something typed wait here and go with it on Deposit.
   let held = [];
 
+  // Eyes follow the pointer across the panel (one frame at a time, so it stays cheap).
+  const pupils = dock.querySelector(".pupils");
+  let frame = 0;
+  dock.addEventListener("pointermove", (e) => {
+    if (frame || STILL()) return;
+    frame = requestAnimationFrame(() => {
+      frame = 0;
+      const r = donut.getBoundingClientRect();
+      const dx = e.clientX - (r.left + r.width / 2), dy = e.clientY - (r.top + r.height / 2);
+      const len = Math.hypot(dx, dy) || 1, k = Math.min(1, len / 160) * 2;
+      pupils.style.transform = `translate(${(dx / len) * k}px, ${(dy / len) * k}px)`;
+    });
+  });
+  dock.addEventListener("pointerleave", () => { pupils.style.transform = ""; });
+
   const show = () => {
+    dock.classList.toggle("hungry", !!input.value.trim() || held.length > 0);
     const c = preview(input.value);
     go.disabled = !input.value.trim() && !held.length;
     sorts.textContent = input.value.trim() ? `Looks like: ${tally(c)}${held.length ? `, with ${held.length} file${held.length === 1 ? "" : "s"} attached` : ""}` : held.length ? "Type what these files go with, or Deposit them as they are." : hint;
@@ -172,6 +217,7 @@ export function mountDonut(el, ctx) {
       const { counts, saved, videos } = await depositAnything(ctx, payload);
       const said = tally(counts);
       if (!said) { toast("Nothing in that to save.", { error: true }); return; }
+      crumbs(dock.querySelector("[data-donut-crumbs]"), NOMS[Math.floor(Math.random() * NOMS.length)]);
       const videoRoute = videoArchiveRoute(videos[0]);
       if (videoRoute) {
         ctx.navigate(videoRoute);
@@ -181,7 +227,7 @@ export function mountDonut(el, ctx) {
       }
       toast(`Deposited: ${said}`, saved.length === 1 ? { action: "Open", onAction: () => ctx.navigate(`#/source/${saved[0].id}`) } : {});
       if (payload.text && payload.text === input.value) { input.value = ""; show(); }
-    } finally { setTimeout(() => dock.classList.remove("eating"), 700); }
+    } finally { setTimeout(() => { dock.classList.remove("eating"); dock.classList.toggle("hungry", !!input.value.trim() || held.length > 0); }, 700); }
   }
 
   input.addEventListener("input", show);
