@@ -57,6 +57,7 @@ export class Store {
     this.noticesSeen = load("noticesSeen", null); // notice ids at the last sync; null means never synced
     this.noticesAsked = load("noticesAsked", false); // asked for notification permission once
     this.reminders = load("reminders", {}); // {brassDay: "YYYY-MM-DD"}
+    this.portrait = load("portrait", ""); // the guild card's picture (a small JPEG data URL): this device only, never synced
     this.listeners = new Set();
   }
 
@@ -114,6 +115,11 @@ export class Store {
   setBrassDay(day) { this.reminders = { ...this.reminders, brassDay: day }; this.persist(); }
 
   setSettings(patch) { this.settings = { ...this.settings, ...patch }; save("settings", this.settings); this.emit({ op: "settings" }); }
+  setPortrait(dataUrl) {
+    this.portrait = /^data:image\/(jpeg|png|webp);base64,/.test(dataUrl || "") ? dataUrl : "";
+    if (this.portrait) save("portrait", this.portrait); else try { localStorage.removeItem(KEY + "portrait"); } catch {}
+    this.emit({ op: "settings" });
+  }
   setSecrets(patch) { this.secrets = { ...this.secrets, ...patch }; save("secrets", this.secrets); this.emit({ op: "settings" }); }
   pending() {
     return Object.values(this.quests).filter((x) => x.dirty).length + (this.stats.dirty ? 1 : 0) + (this.showcase.dirty ? 1 : 0) + this.taskOps.length;

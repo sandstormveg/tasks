@@ -1,0 +1,153 @@
+/* The Guild Adventurer Permit (src/ui/guildcard.js): one card, three styles picked in
+   Settings › Guild card. Each style only sets the --gc-* tokens and a few shapes; the card
+   keeps its own colours, so it looks the same under either app theme. Fonts are the shipped
+   OFL ones (fonts/); the pixel font only downloads when the 8-bit style is on. */
+@font-face { font-family: "Press Start 2P"; font-weight: 400; font-display: swap; src: url("../fonts/press-start-2p.woff2") format("woff2"); }
+
+.gcard {
+  --gc-bg: #0a0f14; --gc-ink: #dcffe1; --gc-muted: #6fa89a; --gc-line: #1de9b6; --gc-hi: #ff2e63; --gc-gold: #ffb000;
+  --gc-font: "Courier New", monospace; --gc-title-font: var(--gc-font); --gc-sig-font: "Caveat", cursive;
+  --gc-seal-fill: #12060c; --gc-seal-ink: #ff2e63; --gc-letter: #ffd166;
+  position: relative; max-width: 520px; margin: 0 auto; padding: 14px 16px 12px; border-radius: 12px;
+  background: var(--gc-bg); color: var(--gc-ink); font-family: var(--gc-font); overflow: hidden; isolation: isolate;
+}
+.gc-corner { display: none; }
+.gc-head { text-align: center; margin-bottom: 10px; }
+.gc-title { font-family: var(--gc-title-font); font-size: .74rem; letter-spacing: .16em; text-transform: uppercase; color: var(--gc-muted); }
+.gc-title-rank { color: var(--gc-hi); white-space: nowrap; }
+.gc-name { display: block; width: 100%; margin: 4px 0 0; font-family: var(--gc-title-font); font-size: clamp(1.45rem, 6.5vw, 2rem); font-weight: bold; line-height: 1.1; letter-spacing: .04em; color: var(--gc-ink); }
+.gc-name-prompt { background: none; border: 1px dashed var(--gc-muted); border-radius: 6px; padding: 6px 8px; cursor: pointer; color: var(--gc-muted); font-size: clamp(1.05rem, 4.6vw, 1.35rem); font-weight: normal; }
+.gc-name-prompt:hover { color: var(--gc-ink); border-color: var(--gc-line); }
+.gc-body { display: grid; grid-template-columns: 92px 1fr; grid-template-areas: "pic fields" "seal fields"; gap: 10px 14px; align-items: start; }
+@media (min-width: 440px) { .gc-body { grid-template-columns: 104px 1fr 96px; grid-template-areas: "pic fields seal"; } }
+.gc-portrait { grid-area: pic; aspect-ratio: 4 / 5; border: 2px solid var(--gc-line); border-radius: 6px; overflow: hidden; display: grid; place-items: center; background: rgba(0, 0, 0, .25); }
+.gc-photo { width: 100%; height: 100%; object-fit: cover; display: block; }
+.gc-sigil { width: 100%; height: auto; }
+.gc-sigil-lines { fill: none; stroke: var(--gc-line); stroke-width: 1.6; stroke-linejoin: round; }
+.gc-sigil-core { fill: var(--gc-bg); stroke: var(--gc-hi); stroke-width: 1.6; }
+.gc-sigil-text { fill: var(--gc-ink); font-family: var(--gc-title-font); font-weight: bold; }
+.gc-fields { grid-area: fields; margin: 0; display: grid; gap: 6px; font-size: .86rem; min-width: 0; }
+.gc-fields > div { display: grid; grid-template-columns: 5.6em 1fr; gap: 6px; border-bottom: 1px solid color-mix(in srgb, var(--gc-muted) 35%, transparent); padding-bottom: 3px; }
+.gc-fields dt { color: var(--gc-muted); font-size: .72rem; text-transform: uppercase; letter-spacing: .08em; align-self: center; }
+.gc-fields dd { margin: 0; min-width: 0; }
+.gc-fields small { color: var(--gc-muted); }
+.gc-seal { grid-area: seal; display: grid; justify-items: center; gap: 2px; }
+.gc-seal-svg { width: 92px; height: 92px; overflow: visible; }
+.gc-lv { font-size: .72rem; color: var(--gc-muted); letter-spacing: .1em; text-transform: uppercase; }
+.gc-shield { display: none; }
+.gc-seal-edge { fill: var(--gc-seal-ink); }
+.gc-seal-face { fill: var(--gc-seal-fill); }
+.gc-seal-ring { fill: none; stroke: var(--gc-seal-ink); stroke-width: 1.5; }
+.gc-dots { stroke-dasharray: 1.5 3.5; }
+.gc-seal-arc { fill: var(--gc-seal-ink); font-size: 8.5px; letter-spacing: 1.3px; font-family: var(--gc-font); font-weight: bold; }
+.gc-seal-shine { fill: none; stroke: none; }
+.gc-seal-letter, .gc-shield-letter { fill: var(--gc-letter); font-family: var(--gc-title-font); font-size: 46px; font-weight: bold; }
+.gc-foot { margin-top: 12px; display: grid; justify-items: start; }
+.gc-sign { width: min(100%, 260px); min-height: 1.7em; border-bottom: 1px solid var(--gc-muted); padding: 0 4px; }
+.gc-sig { font-family: var(--gc-sig-font); font-size: 1.45rem; font-weight: 700; line-height: 1.2; color: var(--gc-ink); }
+.gc-sign-label { font-size: .66rem; letter-spacing: .14em; text-transform: uppercase; color: var(--gc-muted); margin-top: 2px; }
+.card-xp { max-width: 520px; margin: 8px auto 0; }
+
+/* Neon: the Tasks site's terminal look, with a glowing double rule and scanlines. */
+.gcard[data-style="neon"] {
+  border: 1px solid var(--gc-line);
+  box-shadow: 0 0 0 3px var(--gc-bg), 0 0 0 4px rgba(255, 46, 99, .7), 0 0 18px rgba(29, 233, 182, .25), inset 0 0 26px rgba(29, 233, 182, .07);
+  background-image: repeating-linear-gradient(to bottom, rgba(29, 233, 182, .045) 0 1px, transparent 1px 3px), linear-gradient(135deg, rgba(255, 46, 99, .08), transparent 45%, rgba(29, 233, 182, .07));
+}
+.gcard[data-style="neon"] .gc-name { text-transform: uppercase; text-shadow: 0 0 8px rgba(29, 233, 182, .6), 0 0 18px rgba(29, 233, 182, .25); }
+.gcard[data-style="neon"] .gc-title-rank { text-shadow: 0 0 6px rgba(255, 46, 99, .7); }
+.gcard[data-style="neon"] .gc-portrait { box-shadow: 0 0 10px rgba(29, 233, 182, .35), inset 0 0 12px rgba(29, 233, 182, .15); }
+.gcard[data-style="neon"] .gc-seal-svg { filter: drop-shadow(0 0 5px rgba(255, 46, 99, .65)); }
+.gcard[data-style="neon"] .gc-seal-letter { filter: drop-shadow(0 0 4px rgba(255, 209, 102, .8)); }
+.gcard[data-style="neon"] .gc-sig { color: var(--gc-line); text-shadow: 0 0 6px rgba(29, 233, 182, .6); }
+
+/* Parchment: cel-shaded paper (flat tones, one hard highlight band, hard drop shadow), an
+   ornate double border with corner flourishes, and a red wax seal. */
+.gcard[data-style="parchment"] {
+  --gc-bg: #f4e2b6; --gc-ink: #33220f; --gc-muted: #7a5a33; --gc-line: #8a5a24; --gc-hi: #9e2a22;
+  --gc-font: Georgia, "Times New Roman", serif; --gc-title-font: "IM Fell English SC", Georgia, serif;
+  --gc-seal-fill: #a8322a; --gc-seal-ink: #7a1d17; --gc-letter: #fbe6c2;
+  border-radius: 4px; border: 3px double var(--gc-line); outline: 2px solid var(--gc-ink); outline-offset: 3px; margin: 6px auto;
+  box-shadow: 9px 9px 0 rgba(43, 29, 16, .55);
+  background-image: linear-gradient(160deg, transparent 0 58%, rgba(255, 248, 225, .55) 58% 66%, transparent 66%), linear-gradient(180deg, #f8ebc6 0 45%, #ecd39d 45% 100%);
+}
+.gcard[data-style="parchment"] .gc-corner { display: block; position: absolute; width: 26px; height: 26px; border: 2px solid var(--gc-line); border-radius: 50%; z-index: -1; }
+.gcard[data-style="parchment"] .gc-corner::after { content: ""; position: absolute; inset: 5px; border: 1px solid var(--gc-line); transform: rotate(45deg); }
+.gcard[data-style="parchment"] .tl { top: -11px; left: -11px; } .gcard[data-style="parchment"] .tr { top: -11px; right: -11px; }
+.gcard[data-style="parchment"] .bl { bottom: -11px; left: -11px; } .gcard[data-style="parchment"] .br { bottom: -11px; right: -11px; }
+.gcard[data-style="parchment"] .gc-head { border-bottom: 1px solid var(--gc-line); padding-bottom: 6px; }
+.gcard[data-style="parchment"] .gc-head::after { content: "❦"; display: block; color: var(--gc-line); line-height: 1; margin-top: 4px; }
+.gcard[data-style="parchment"] .gc-title { letter-spacing: .1em; font-size: .82rem; }
+.gcard[data-style="parchment"] .gc-name { font-weight: normal; font-size: clamp(1.6rem, 7vw, 2.2rem); }
+.gcard[data-style="parchment"] .gc-portrait { border: 3px solid var(--gc-line); border-radius: 50% 50% 6px 6px / 30% 30% 6px 6px; background: #ead2a0; box-shadow: 3px 3px 0 rgba(43, 29, 16, .35); }
+.gcard[data-style="parchment"] .gc-sigil-core { fill: #f4e2b6; }
+.gcard[data-style="parchment"] .gc-seal-edge { fill: var(--gc-seal-ink); }
+.gcard[data-style="parchment"] .gc-seal-svg { filter: drop-shadow(3px 3px 0 rgba(43, 29, 16, .45)); transform: rotate(-8deg); }
+.gcard[data-style="parchment"] .gc-seal-ring { stroke: #c5544a; }
+.gcard[data-style="parchment"] .gc-seal-arc { fill: #f0c9a4; font-family: Georgia, serif; }
+.gcard[data-style="parchment"] .gc-seal-shine { stroke: rgba(255, 225, 200, .6); stroke-width: 5; stroke-linecap: round; }
+.gcard[data-style="parchment"] .gc-seal-letter { font-weight: normal; }
+.gcard[data-style="parchment"] .gc-fields > div { border-bottom: 1px dotted var(--gc-line); }
+.gcard[data-style="parchment"] .gc-sig { color: #1f3a6b; }
+
+/* 8-bit: chunky pixel font, stepped border, flat palette and a pixel shield for the rank. */
+.gcard[data-style="pixel"] {
+  --gc-bg: #1d1b3a; --gc-ink: #f2f0e6; --gc-muted: #9aa0c8; --gc-line: #5fd0ff; --gc-hi: #ff5f7e; --gc-gold: #ffcc33;
+  --gc-font: "Press Start 2P", "Courier New", monospace; --gc-title-font: var(--gc-font); --gc-sig-font: var(--gc-font);
+  --gc-letter: #2b1a00;
+  border-radius: 0; margin: 8px auto; padding: 16px 16px 14px; line-height: 1.5;
+  border: 4px solid #f2f0e6; box-shadow: 0 0 0 4px #000, 8px 8px 0 4px rgba(0, 0, 0, .55);
+  background-image: linear-gradient(#26244a 50%, transparent 50%); background-size: 100% 8px;
+}
+.gcard[data-style="pixel"] .gc-title { font-size: .5rem; letter-spacing: .04em; line-height: 1.8; }
+.gcard[data-style="pixel"] .gc-name { font-size: clamp(.95rem, 4.8vw, 1.3rem); font-weight: normal; color: var(--gc-gold); text-shadow: 3px 3px 0 #000; margin-top: 8px; line-height: 1.4; }
+.gcard[data-style="pixel"] .gc-name-prompt { font-size: .7rem; border-style: solid; border-radius: 0; border-width: 3px; }
+.gcard[data-style="pixel"] .gc-fields { font-size: .56rem; gap: 9px; }
+.gcard[data-style="pixel"] .gc-fields > div { grid-template-columns: 1fr; gap: 3px; border-bottom: 2px dashed #3c3a6e; }
+.gcard[data-style="pixel"] .gc-fields dt { font-size: .46rem; color: var(--gc-line); }
+.gcard[data-style="pixel"] .gc-portrait { border: 4px solid var(--gc-ink); border-radius: 0; box-shadow: 4px 4px 0 #000; background: #2c2a58; image-rendering: pixelated; }
+.gcard[data-style="pixel"] .gc-sigil { shape-rendering: crispEdges; }
+.gcard[data-style="pixel"] .gc-sigil-lines { stroke-width: 3; stroke-linejoin: miter; }
+.gcard[data-style="pixel"] .gc-sigil-core { fill: #2c2a58; stroke-width: 3; }
+.gcard[data-style="pixel"] .gc-sigil-text { font-weight: normal; }
+.gcard[data-style="pixel"] .gc-round { display: none; }
+.gcard[data-style="pixel"] .gc-shield { display: inline; }
+.gcard[data-style="pixel"] .gc-seal-svg { shape-rendering: crispEdges; }
+.gc-shield-out { fill: #000; }
+.gc-shield-in { fill: var(--gc-gold); }
+.gc-shield-hi { fill: #fff3b0; }
+.gcard[data-style="pixel"] .gc-shield-letter { font-size: 38px; font-weight: normal; }
+.gcard[data-style="pixel"] .gc-lv { font-size: .45rem; color: var(--gc-gold); white-space: nowrap; }
+.gcard[data-style="pixel"] .gc-sign { border-bottom: 3px solid var(--gc-ink); }
+.gcard[data-style="pixel"] .gc-sig { font-size: .7rem; font-weight: normal; color: var(--gc-line); line-height: 2.4; }
+.gcard[data-style="pixel"] .gc-sign-label { font-size: .42rem; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .gcard[data-style="neon"] .gc-name { animation: flicker 7s infinite steps(1); }
+}
+
+/* Seal metals by rank (core/permit.js SEAL_METAL): the seal's rim and lettering ring, or the 8-bit shield. */
+.gcard { --gc-metal: #ff2e63; }
+.gcard[data-metal="copper"] { --gc-metal: #d0773e; }
+.gcard[data-metal="iron"] { --gc-metal: #9aa3ad; }
+.gcard[data-metal="bronze"] { --gc-metal: #c08a3e; }
+.gcard[data-metal="silver"] { --gc-metal: #d7dee6; }
+.gcard[data-metal="gold"] { --gc-metal: #f0c040; }
+.gcard[data-metal="mithril"] { --gc-metal: #a6ecff; }
+.gcard[data-metal="adamant"] { --gc-metal: #bb93ff; }
+.gcard[data-style="neon"] { --gc-seal-ink: var(--gc-metal); }
+.gcard[data-style="neon"] .gc-seal-svg { filter: drop-shadow(0 0 5px color-mix(in srgb, var(--gc-metal) 70%, transparent)); }
+.gcard[data-style="parchment"] .gc-seal-ring { stroke: var(--gc-metal); stroke-width: 2.5; }
+.gcard[data-style="parchment"] .gc-dots { stroke-width: 1.5; }
+.gcard[data-style="pixel"] .gc-shield-in { fill: var(--gc-metal); }
+
+.gc-epithet { margin-top: 2px; font-style: italic; color: var(--gc-muted); font-size: .9rem; }
+.gcard[data-style="pixel"] .gc-epithet { font-style: normal; font-size: .55rem; margin-top: 6px; }
+.gc-registered { margin: 10px 0 0; font-size: .72rem; letter-spacing: .1em; text-transform: uppercase; color: var(--gc-muted); text-align: center; }
+.gcard[data-style="parchment"] .gc-registered { font-family: var(--gc-title-font); text-transform: none; font-size: .85rem; letter-spacing: .04em; }
+.gcard[data-style="pixel"] .gc-registered { font-size: .45rem; }
+.gc-eligible { margin: 4px 0 0; font-size: .74rem; color: var(--gc-muted); text-align: center; opacity: .85; }
+.gcard[data-style="pixel"] .gc-eligible { font-size: .45rem; }
+.gc-deeds { margin-top: 6px; font-size: .86rem; }
+.gc-deeds summary { cursor: pointer; color: var(--muted); font-size: .82rem; }
+.gc-deeds ul { margin: 4px 0 8px; padding-left: 18px; }
