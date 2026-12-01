@@ -10,6 +10,8 @@ import { speak, voices, bestVoice, hasClips } from "../ui/voice.js";
 import { PACKS } from "../core/voicepack.js";
 import { coachVoice } from "../ui/coach.js";
 import { canAutoCheckin, requestAlways } from "../data/checkin.js";
+import { CARD_STYLES, cardStyle } from "../core/permit.js";
+import { portraitFromFile } from "../ui/guildcard.js";
 import { canSignIn, startSignIn, awaitSignIn, cancelSignIn, checkUpdate, installUpdate } from "../data/shell.js";
 
 const when = (iso) => {
@@ -105,6 +107,15 @@ export async function mount(el, ctx, route, ui) {
         <label class="field"><span>Look</span><select class="input" name="theme"><option value="" ${s.theme !== "hall" ? "selected" : ""}>Terminal (default)</option><option value="hall" ${s.theme === "hall" ? "selected" : ""}>Guild Hall</option></select></label>
         <p class="hint">Guild Hall: parchment notices pinned to a walnut board, wax seals and lantern light, to match MindPrimer.</p>
       </fieldset>
+      <fieldset><legend>Guild card</legend>
+        <div class="grid2">
+          <label class="field"><span>Name on your card</span><input class="input" name="cardName" value="${s.cardName || ""}" maxlength="40" autocomplete="off" placeholder="Enter your name"></label>
+          <label class="field"><span>Card style</span><select class="input" name="cardStyle">${CARD_STYLES.map((c) => html`<option value="${c.id}" ${cardStyle(s.cardStyle) === c.id ? "selected" : ""}>${c.label}</option>`)}</select></label>
+        </div>
+        <label class="field"><span>Portrait (optional; otherwise a sigil from your initials)</span><input class="input" type="file" accept="image/*" data-portrait></label>
+        ${ctx.store.portrait ? html`<div class="row"><img src="${ctx.store.portrait}" alt="Current portrait" width="48" height="60" style="object-fit:cover;border-radius:4px"><button type="button" class="btn small" data-a="portrait-clear">Remove picture</button></div>` : ""}
+        <p class="hint">The name and picture stay on this device. They aren't synced or uploaded anywhere.</p>
+      </fieldset>
       <fieldset><legend>Receptionist</legend>
         <label class="check"><input type="checkbox" name="relay" ${s.relay ? "checked" : ""}> Show the receptionist at the counter</label>
         <label class="check"><input type="checkbox" name="voice" ${s.voice ? "checked" : ""}> Receptionist voice: she cheers you on out loud when you accept or turn in a quest (tap her portrait to hush)</label>
@@ -191,11 +202,18 @@ export async function mount(el, ctx, route, ui) {
       if (!hasClips(pv, text)) toast("That voice isn't on this device yet; the device voice will say it.");
       speak(text, who === "brass" ? { ...coachVoice(coachOpts(form())), pack: pv } : { ...voiceOpts(form()), pack: pv });
     }
+    if (a === "portrait-clear") { ctx.store.setPortrait(""); toast("Picture removed."); return draw(); }
     if (a === "signin") return signIn();
     if (a === "signin-cancel") { cancelSignIn(); return; }
     if (a === "signin-copy") { navigator.clipboard?.writeText(e.target.dataset.code).then(() => toast("Code copied."), () => {}); return; }
     if (a === "update") return runUpdate(e.target.dataset.url);
     if (a === "forget" && await confirmSheet("Forget the token saved on this device?", { confirm: "Forget" })) { ctx.store.setSecrets({ githubToken: "" }); ctx.forgetNoticesAuth(); draw(); }
+  });
+  el.addEventListener("change", async (e) => {
+    const file = e.target.closest("[data-portrait]")?.files?.[0];
+    if (!file) return;
+    try { ctx.store.setPortrait(await portraitFromFile(file)); toast("Picture set on this device."); draw(); }
+    catch { toast("Couldn't read that picture.", { error: true }); }
   });
   el.addEventListener("submit", async (e) => {
     e.preventDefault();
@@ -208,7 +226,7 @@ export async function mount(el, ctx, route, ui) {
     const [owner, repo] = String(f.repo || "").split("/").map((x) => x.trim());
     if (!owner || !repo) return toast("Repo should look like owner/name.", { error: true });
     ctx.store.setSettings({ owner, repo, folder: (f.folder || "quests").trim().replace(/^\/+|\/+$/g, "") || "quests",
-      relay: !!f.relay, relayName: (f.relayName || "Joy").trim().slice(0, 24) || "Joy", chattiness: f.chattiness, voice: !!f.voice, ...voiceOpts(f), ...coachOpts(f), autoSync: !!f.autoSync, trainingReminders: !!f.trainingReminders, theme: f.theme === "hall" ? "hall" : "", journalNudge: !!f.journalNudge, autoCheckin });
+      relay: !!f.relay, relayName: (f.relayName || "Joy").trim().slice(0, 24) || "Joy", chattiness: f.chattiness, voice: !!f.voice, ...voiceOpts(f), ...coachOpts(f), autoSync: !!f.autoSync, trainingReminders: !!f.trainingReminders, theme: f.theme === "hall" ? "hall" : "", cardName: String(f.cardName || "").trim().slice(0, 40), cardStyle: cardStyle(f.cardStyle), journalNudge: !!f.journalNudge, autoCheckin });
     if (f.token?.trim()) ctx.store.setSecrets({ githubToken: f.token.trim() });
     const prof = ctx.store.profile();
     if (prof.sex !== f.sex || (prof.ageBand || "") !== f.ageBand) ctx.store.setStats({ profile: { sex: f.sex, ageBand: f.ageBand || undefined } });

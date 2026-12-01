@@ -13,6 +13,8 @@
 import { METRICS, ATTRIBUTES } from "./norms.js";
 import { localDay } from "./quests.js";
 import { vitFromSteps } from "./steps.js";
+import { sha256, canonical } from "./sha256.js";
+import * as PERMIT from "./permit.js";
 
 export const TIERS = [
   { id: "F", min: 0, label: "Unawakened" },
@@ -204,4 +206,113 @@ export function radarPoint(a) {
   const byLevel = a?.xp > 0 ? Math.min(100, (a.level?.level || 1) * 10) : 0;
   if (a?.percentile != null) return { value: Math.max(a.percentile, byLevel), ranked: true };
   return { value: byLevel, ranked: false };
+}
+
+// ---------- the shared stats snapshot (schema 1) ----------
+// One pure summary the card, the watch, the cube and the game all read; tools/stats.mjs is the
+// only writer of guild/stats.json. Rank, class, titles and epithets come from core/permit.js.
+
+const ATTR_KEYS = ["str", "vit", "agi", "int", "wis", "cha", "wil"];
+const FIELD_PROOFS = new Set(["gps", "jog"]);
+
+/** "2026-W48" for a YYYY-MM-DD day (ISO 8601 week). */
+export function isoWeek(day) {
+  const d = new Date(`${String(day).slice(0, 10)}T00:00:00Z`);
+  const dow = d.getUTCDay() || 7;
+  d.setUTCDate(d.getUTCDate() + 4 - dow);
+  const y = d.getUTCFullYear();
+  const week = Math.ceil(((d - Date.UTC(y, 0, 1)) / 864e5 + 1) / 7);
+  return `${y}-W${String(week).padStart(2, "0")}`;
+}
+
+/**
+ * Chains of quests: STUB. The quest format has no chain concept yet, so this is always 0
+ * (and so is chainAttrs), which holds ranks C and up at D until chains exist. Replace here.
+ */
+export function questChains(/* quests */) { return { chainsDone: 0, chainAttrs: 0 }; }
+
+/** Trial quest the traveller picked for rank A: STUB, no trial concept in the quest format yet. */
+export function trialDone(/* quests */) { return false; }
+
+/** A quest's XP split across its attribute weights (weights sum to its XP). */
+export function splitXp(q) {
+  const w = Object.entries(q.attributes || {}).filter(([k, v]) => ATTR_KEYS.includes(k) && Number(v) > 0);
+  const sum = w.reduce((s, [, v]) => s + Number(v), 0);
+  return sum ? Object.fromEntries(w.map(([k, v]) => [k, ((q.xp || 0) * Number(v)) / sum])) : {};
+}
+
+const zeroAttr = () => Object.fromEntries(ATTR_KEYS.map((k) => [k, 0]));
+const roundAttr = (a) => Object.fromEntries(ATTR_KEYS.map((k) => [k, Math.round(a[k] || 0)]));
+
+/** The day a running count first reached each threshold: {threshold: day}. Days must be sorted. */
+function reached(days, thresholds) {
+  const out = {};
+  for (const t of thresholds) if (days.length >= t) out[t] = days[t - 1];
+  return out;
+}
+
+/** Longest run of consecutive days, and the day each threshold run length was first reached. */
+function bestStreak(daySet, thresholds) {
+  const days = [...daySet].sort();
+  let best = 0, run = 0, prev = null;
+  const on = {};
+  for (const d of days) {
+    run = prev && Date.parse(d) - Date.parse(prev) === 864e5 ? run + 1 : 1;
+    prev = d;
+    if (run > best) best = run;
+    for (const t of thresholds) if (run >= t && !on[t]) on[t] = d;
+  }
+  return { best, on };
+}
+
+/**
+ * The snapshot. `now` is an ISO time; everything date-based uses its local day.
+ * xp/level are the app's total (done-quest XP + 15 per finished task); attr sums only done-quest XP split by attribute weights.
+ */
+export function snapshot(quests = [], history = [], now = new Date().toISOString()) {
+  const today = localDay(now);
+  const done = quests.filter((q) => q.status === "done");
+  const xp = totalXp({ quests, history });
+  const lv = levelOf(xp);
+  const attr = zeroAttr();
+  for (const q of done) for (const [k, v] of Object.entries(splitXp(q))) attr[k] += v;
+
+  // The last 12 ISO weeks, oldest first.
+  const weeks = {};
+  for (let i = 11; i >= 0; i--) weeks[isoWeek(new Date(Date.parse(`${today}T12:00:00Z`) - i * 7 * 864e5).toISOString())] = { xp: 0, done: 0, attr: zeroAttr() };
+  for (const q of done) {
+    const w = weeks[isoWeek(localDay(q.completed || q.accepted || q.posted))];
+    if (!w) continue;
+    w.xp += q.xp || 0; w.done += 1;
+    for (const [k, v] of Object.entries(splitXp(q))) w.attr[k] += v;
+  }
+  for (const w of Object.values(weeks)) w.attr = roundAttr(w.attr);
+
+  const doneDay = (q) => localDay(q.completed || q.accepted || q.posted);
+  const field = done.filter((q) => FIELD_PROOFS.has(q.evidence?.type)).map(doneDay).filter(Boolean).sort();
+  const late = done.filter((q) => q.completed && new Date(q.completed).getHours() >= 20).map(doneDay).sort();
+  const activeDays = new Set([...done.map(doneDay), ...history.map((h) => h.completedDate)].filter(Boolean));
+  const streakOn = bestStreak(activeDays, [...new Set(PERMIT.EPITHETS.filter((e) => e.stat === "bestStreak").map((e) => e.at))]);
+  const at = (stat) => [...new Set(PERMIT.EPITHETS.filter((e) => e.stat === stat).map((e) => e.at))];
+  const first = done.map(doneDay).filter(Boolean).sort()[0];
+  const deeds = {
+    questsDone: done.length,
+    ...questChains(quests),
+    trialDone: trialDone(quests),
+    streakDays: streak({ quests, history, today }),
+    bestStreak: streakOn.best,
+    fieldQuests: field.length,
+    lateQuests: late.length,
+    firstQuest: first ? first.slice(0, 7) : null,
+    reachedOn: { fieldQuests: reached(field, at("fieldQuests")), lateQuests: reached(late, at("lateQuests")), bestStreak: streakOn.on },
+  };
+  const open = quests.filter((q) => q.status === "accepted").sort((a, b) => String(b.accepted || "").localeCompare(String(a.accepted || "")))[0];
+  const inputs = {
+    day: today,
+    quests: quests.map((q) => ({ id: q.id, status: q.status, xp: q.xp, attributes: q.attributes, completed: q.completed, accepted: q.accepted, posted: q.posted, evidence: q.evidence?.type, title: q.title })).sort((a, b) => a.id.localeCompare(b.id)),
+    history: history.map((h) => ({ id: h.id, completedDate: h.completedDate })).sort((a, b) => String(a.id).localeCompare(String(b.id))),
+  };
+  const roundedAttr = roundAttr(attr);
+  const base = { schema: 1, asOf: now, hash: sha256(canonical(inputs)), level: lv.level, xp, xpToNext: lv.need - lv.into, attr: roundedAttr, weeks, deeds };
+  return { ...base, ...PERMIT.permitOfSnapshot({ level: lv.level, deeds, asOf: today }, roundedAttr), quest: open ? open.title : null };
 }

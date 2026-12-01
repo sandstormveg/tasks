@@ -1,5 +1,5 @@
-// The status screen: level, guild grade and XP up top; a radar of the seven
-// attributes by percentile; then one row per attribute with its tier, value and
+// The status screen: the Guild Adventurer Permit (ui/guildcard.js), then level,
+// guild grade and XP; a radar of the seven attributes by percentile; then one row per attribute with its tier, value and
 // a distribution curve showing where you sit. Tap a row and Joy explains it;
 // "Measure" types in a new value. Below them: Skills and the Achievements
 // cabinet (views/showcase.js). Sources live in a small footnote at the
@@ -8,9 +8,11 @@
 // Charts: one series each (no legend), recessive grid, tooltips on hover/tap,
 // and the attribute list itself is the table view of the radar.
 
-import { html, raw, sheet, toast } from "../ui/dom.js";
+import { html, raw, sheet, toast, promptSheet } from "../ui/dom.js";
+import { guildCard, deedsDetails } from "../ui/guildcard.js";
+import { cardOf, cardStyle } from "../core/permit.js";
 import { METRICS, ATTRIBUTES, NORMS_VERSION, HOW_TO_RAISE } from "../core/norms.js";
-import { TIERS, LEVEL_NOTE, radarPoint } from "../core/stats.js";
+import { TIERS, LEVEL_NOTE, radarPoint, snapshot } from "../core/stats.js";
 import { STEPS_PER_VIT } from "../core/steps.js";
 import { explainTier } from "../core/relay.js";
 import { skillsSection, editSkill, trophiesSection, openTrophy, editTrophy } from "./showcase.js";
@@ -23,6 +25,7 @@ export async function mount(el, ctx, route, ui) {
     const d = ctx.derived();
     const s = ctx.settings();
     const prof = ctx.store.profile();
+    const card = cardOf(snapshot(ctx.quests(), ctx.store.tasks.history, ctx.now()), { name: s.cardName, skills: d.skills });
     const xpPct = Math.round((d.level.into / d.level.need) * 100);
     const days = ctx.store.steps?.days || {};
     const stepsToday = days[ctx.today()];
@@ -30,13 +33,12 @@ export async function mount(el, ctx, route, ui) {
       ? `Steps: ${Number(stepsToday).toLocaleString("en-AU")} today · +${Math.floor(Number(stepsToday) / STEPS_PER_VIT)}`
       : "";
     el.innerHTML = String(html`
-      <section class="status-head">
-        <div class="lv" title="${LEVEL_NOTE}"><span class="lv-label">LV</span><span class="lv-num">${d.level.level}</span></div>
-        <div class="grow">
-          <div class="rankline"><span class="rank-badge">${d.rank.id}</span><span>${d.rank.title}</span></div>
-          <div class="xpbar" role="progressbar" aria-valuenow="${d.level.into}" aria-valuemax="${d.level.need}" aria-label="XP to next level"><i style="width:${xpPct}%"></i></div>
-          <div class="muted small">${d.level.into}/${d.level.need} XP to Lv ${d.level.level + 1} · ${d.xp} total${d.rank.next ? ` · grade ${d.rank.next.id} by test (Train tab)` : ""}${d.streak ? ` · ${d.streak}-day streak` : ""}</div>
-        </div>
+      ${guildCard(card, { style: cardStyle(s.cardStyle), portrait: ctx.store.portrait })}
+      <section class="card-xp">
+        <div class="rankline small"><span class="rank-badge">${d.rank.id}</span><span>Guild grade: ${d.rank.title}</span></div>
+        <div class="xpbar" role="progressbar" aria-valuenow="${d.level.into}" aria-valuemax="${d.level.need}" aria-label="XP to next level"><i style="width:${xpPct}%"></i></div>
+        <div class="muted small">${d.level.into}/${d.level.need} XP to Lv ${d.level.level + 1} · ${d.xp} total${d.rank.next ? ` · grade ${d.rank.next.id} by test (Train tab)` : ""}${d.streak ? ` · ${d.streak}-day streak` : ""}</div>
+        ${deedsDetails(card)}
       </section>
       ${!prof.ageBand ? html`<p class="notice">Set your age band in <a href="#/settings">Settings</a> so strength is compared with people your age.</p>` : ""}
       <section class="radar-wrap">${raw(radar(d.attributes))}<div class="tip" hidden></div></section>
@@ -53,6 +55,11 @@ export async function mount(el, ctx, route, ui) {
   ui.onStore((c) => { if (["quest", "sync", "stats", "settings", "showcase"].includes(c.op)) draw(); });
 
   el.addEventListener("click", async (e) => {
+    if (e.target.closest("[data-card-name]")) {
+      const name = await promptSheet({ title: "Your name on the permit", label: "Name", placeholder: "As the guild should write it", hint: "Kept on this device only (change it in Settings › Guild card)." });
+      if (name?.trim()) ctx.store.setSettings({ cardName: name.trim().slice(0, 40) });
+      return;
+    }
     const m = e.target.closest("[data-measure]");
     if (m) return measure(ctx, m.dataset.measure);
     if (e.target.closest("[data-sk=add]")) return editSkill(ctx);
