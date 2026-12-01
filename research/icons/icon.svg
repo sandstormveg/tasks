@@ -1,10 +1,39 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
-  <rect width="512" height="512" rx="112" fill="#f6f2ea"/>
-  <path d="M136 116h172c60 0 108 48 108 108v172H244c-60 0-108-48-108-108z" fill="#a8502c"/>
-  <g stroke="#fffdf9" stroke-width="22" stroke-linecap="round">
-    <path d="M196 228h150"/>
-    <path d="M196 284h150"/>
-    <path d="M196 340h86"/>
-  </g>
-  <circle cx="352" cy="168" r="18" fill="#f2c79a"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+<defs>
+<radialGradient id="jabg" cx="50%" cy="30%" r="75%"><stop offset="0" stop-color="#c58bff" stop-opacity=".26"/><stop offset=".55" stop-color="#c58bff" stop-opacity=".05"/><stop offset="1" stop-color="#c58bff" stop-opacity="0"/></radialGradient>
+<pattern id="jagrid" width="32" height="32" patternUnits="userSpaceOnUse"><path d="M32 0H0V32" fill="none" stroke="#c58bff" stroke-opacity=".07" stroke-width="2"/></pattern>
+<linearGradient id="jarim" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".7"/><stop offset=".35" stop-color="#fff" stop-opacity="0"/></linearGradient>
+<clipPath id="jaclip"><rect width="512" height="512" rx="112"/></clipPath>
+<filter id="jafglow" filterUnits="userSpaceOnUse" x="-512" y="-512" width="1536" height="1536" color-interpolation-filters="sRGB">
+<feGaussianBlur in="SourceGraphic" stdDeviation="9" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter><radialGradient id="javig" cx="50%" cy="50%" r="72%"><stop offset=".6" stop-color="#000" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity=".55"/></radialGradient>
+<linearGradient id="jacover" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#2a1648"/><stop offset="1" stop-color="#0d0818"/></linearGradient>
+<linearGradient id="japen" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#b8731f"/><stop offset=".35" stop-color="#ffd08a"/><stop offset=".6" stop-color="#ffb347"/><stop offset="1" stop-color="#a35f12"/></linearGradient>
+<linearGradient id="janib" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#c58bff"/><stop offset=".45" stop-color="#f2e6ff"/><stop offset="1" stop-color="#8f5fd0"/></linearGradient>
+<filter id="jag" filterUnits="userSpaceOnUse" x="-512" y="-512" width="1536" height="1536" color-interpolation-filters="sRGB">
+<feGaussianBlur in="SourceGraphic" stdDeviation="9" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter><filter id="jags" filterUnits="userSpaceOnUse" x="-512" y="-512" width="1536" height="1536" color-interpolation-filters="sRGB">
+<feGaussianBlur in="SourceGraphic" stdDeviation="5" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter><filter id="jash" filterUnits="userSpaceOnUse" x="-512" y="-512" width="1536" height="1536"><feGaussianBlur stdDeviation="10"/></filter></defs>
+<g clip-path="url(#jaclip)"><rect width="512" height="512" fill="#05070a"/><rect width="512" height="512" fill="url(#jagrid)"/><rect width="512" height="512" fill="url(#jabg)"/>
+<rect y="0" width="512" height="512" fill="url(#javig)"/></g>
+<rect x="30" y="30" width="452" height="452" rx="90" fill="none" stroke="#c58bff" stroke-width="14" filter="url(#jafglow)" opacity=".9"/>
+<rect x="30" y="30" width="452" height="452" rx="90" fill="none" stroke="#c58bff" stroke-width="12"/>
+<rect x="30" y="30" width="452" height="452" rx="90" fill="none" stroke="url(#jarim)" stroke-width="4"/>
+
+<rect x="118" y="116" width="228" height="308" rx="28" fill="#000" opacity=".6" filter="url(#jash)"/>
+<rect x="110" y="102" width="228" height="308" rx="28" fill="url(#jacover)"/>
+<rect x="110" y="102" width="228" height="308" rx="28" fill="none" stroke="#c58bff" stroke-width="18" filter="url(#jag)" opacity=".8"/>
+<rect x="110" y="102" width="228" height="308" rx="28" fill="none" stroke="#c58bff" stroke-width="16"/>
+<path d="M160 106V406" stroke="#c58bff" stroke-width="9" opacity=".75"/>
+<g stroke="#c58bff" stroke-opacity=".3" stroke-width="5" stroke-linecap="round"><path d="M184 180H306M184 228H306M184 276H306M184 324H306"/></g>
+<g stroke="#e9dcff" stroke-opacity=".8" stroke-width="8" stroke-linecap="round" fill="none"><path d="M186 170q11-11 22 0t22 0 22 0"/><path d="M186 218q11-11 22 0t22 0 22 0 22 0"/></g>
+<path d="M186 266q12-14 24 0t24 0 24 0" stroke="#ffb347" stroke-width="9" stroke-linecap="round" fill="none" filter="url(#jags)"/>
+<path d="M296 98V180l-16-14-16 14V98" fill="#ff2bd6" filter="url(#jags)"/>
+<g transform="translate(282 268) rotate(36)">
+  <g transform="translate(12 4)" opacity=".55" filter="url(#jash)"><rect x="-25" y="-236" width="50" height="168" rx="21" fill="#000"/><path d="M-22-72H22L6-6Q0 2-6-6Z" fill="#000"/></g>
+  <rect x="-25" y="-238" width="50" height="168" rx="21" fill="url(#japen)"/>
+  <rect x="-25" y="-108" width="50" height="16" fill="#3a2207" opacity=".55"/>
+  <rect x="-25" y="-238" width="50" height="168" rx="21" fill="none" stroke="#fff" stroke-opacity=".25" stroke-width="3"/>
+  <path d="M-21-72H21L5-8Q0 0-5-8Z" fill="url(#janib)"/>
+  <path d="M0-48V-10" stroke="#2a1648" stroke-width="4" stroke-linecap="round"/><circle cx="0" cy="-50" r="5" fill="#2a1648"/>
+</g>
+<circle cx="282" cy="268" r="9" fill="#ffb347" filter="url(#jag)"/>
 </svg>

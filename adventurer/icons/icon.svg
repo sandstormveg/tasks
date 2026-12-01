@@ -1,1 +1,44 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="12" fill="#05070a"/><rect x="3" y="3" width="58" height="58" rx="10" fill="none" stroke="#1de9b6" stroke-width="2"/><path d="M16 48 44 20M44 20l4-8-8 4M20 40l4 4M48 48 20 20M20 20l-4-8 8 4M44 40l-4 4" stroke="#ff2e63" stroke-width="4" stroke-linecap="round" fill="none"/></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+<defs>
+<radialGradient id="gabg" cx="50%" cy="30%" r="75%"><stop offset="0" stop-color="#ffb347" stop-opacity=".26"/><stop offset=".55" stop-color="#ffb347" stop-opacity=".05"/><stop offset="1" stop-color="#ffb347" stop-opacity="0"/></radialGradient>
+<pattern id="gagrid" width="32" height="32" patternUnits="userSpaceOnUse"><path d="M32 0H0V32" fill="none" stroke="#ffb347" stroke-opacity=".07" stroke-width="2"/></pattern>
+<linearGradient id="garim" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".7"/><stop offset=".35" stop-color="#fff" stop-opacity="0"/></linearGradient>
+<clipPath id="gaclip"><rect width="512" height="512" rx="112"/></clipPath>
+<filter id="gafglow" filterUnits="userSpaceOnUse" x="-512" y="-512" width="1536" height="1536" color-interpolation-filters="sRGB">
+<feGaussianBlur in="SourceGraphic" stdDeviation="9" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter><radialGradient id="gavig" cx="50%" cy="50%" r="72%"><stop offset=".6" stop-color="#000" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity=".55"/></radialGradient>
+<linearGradient id="gablade" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#8fefff"/><stop offset=".5" stop-color="#ffffff"/><stop offset=".51" stop-color="#b6f6ff"/><stop offset="1" stop-color="#00e5ff"/></linearGradient>
+<linearGradient id="gashield" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2b1c08"/><stop offset="1" stop-color="#0a0703"/></linearGradient>
+<linearGradient id="gagold" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffd59a"/><stop offset="1" stop-color="#ffb347"/></linearGradient>
+<filter id="gag" filterUnits="userSpaceOnUse" x="-512" y="-512" width="1536" height="1536" color-interpolation-filters="sRGB">
+<feGaussianBlur in="SourceGraphic" stdDeviation="9" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter><filter id="gags" filterUnits="userSpaceOnUse" x="-512" y="-512" width="1536" height="1536" color-interpolation-filters="sRGB">
+<feGaussianBlur in="SourceGraphic" stdDeviation="5" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter><filter id="gash" filterUnits="userSpaceOnUse" x="-512" y="-512" width="1536" height="1536"><feGaussianBlur stdDeviation="9"/></filter></defs>
+<g clip-path="url(#gaclip)"><rect width="512" height="512" fill="#05070a"/><rect width="512" height="512" fill="url(#gagrid)"/><rect width="512" height="512" fill="url(#gabg)"/>
+<rect y="0" width="512" height="512" fill="url(#gavig)"/></g>
+<rect x="30" y="30" width="452" height="452" rx="90" fill="none" stroke="#ffb347" stroke-width="14" filter="url(#gafglow)" opacity=".9"/>
+<rect x="30" y="30" width="452" height="452" rx="90" fill="none" stroke="#ffb347" stroke-width="12"/>
+<rect x="30" y="30" width="452" height="452" rx="90" fill="none" stroke="url(#garim)" stroke-width="4"/>
+
+
+<g transform="translate(256 240) rotate(-45)">
+  <g filter="url(#gags)"><path d="M0-200L19-168V116H-19V-168Z" fill="url(#gablade)"/></g>
+  <path d="M0-184V108" stroke="#05070a" stroke-opacity=".22" stroke-width="5"/>
+  <rect x="-52" y="110" width="104" height="24" rx="12" fill="#ff2bd6" filter="url(#gags)"/>
+  <rect x="-11" y="134" width="22" height="54" rx="6" fill="#4a2470"/>
+  <path d="M-11 148H11M-11 162H11M-11 176H11" stroke="#c58bff" stroke-width="4"/>
+  <circle cx="0" cy="202" r="18" fill="#ff2bd6" filter="url(#gags)"/>
+</g>
+<g transform="translate(256 240) rotate(45)">
+  <g filter="url(#gags)"><path d="M0-200L19-168V116H-19V-168Z" fill="url(#gablade)"/></g>
+  <path d="M0-184V108" stroke="#05070a" stroke-opacity=".22" stroke-width="5"/>
+  <rect x="-52" y="110" width="104" height="24" rx="12" fill="#ff2bd6" filter="url(#gags)"/>
+  <rect x="-11" y="134" width="22" height="54" rx="6" fill="#4a2470"/>
+  <path d="M-11 148H11M-11 162H11M-11 176H11" stroke="#c58bff" stroke-width="4"/>
+  <circle cx="0" cy="202" r="18" fill="#ff2bd6" filter="url(#gags)"/>
+</g>
+<path d="M180 166Q256 148 332 166V262Q332 340 256 382Q180 340 180 262Z" transform="translate(6 12)" fill="#000" opacity=".7" filter="url(#gash)"/>
+<path d="M180 166Q256 148 332 166V262Q332 340 256 382Q180 340 180 262Z" fill="url(#gashield)"/>
+<path d="M180 166Q256 148 332 166V262Q332 340 256 382Q180 340 180 262Z" fill="none" stroke="#ffb347" stroke-width="16" filter="url(#gag)" opacity=".85"/>
+<path d="M180 166Q256 148 332 166V262Q332 340 256 382Q180 340 180 262Z" fill="none" stroke="url(#gagold)" stroke-width="14" stroke-linejoin="round"/>
+<path d="M256 208l15 44 44 15-44 15-15 44-15-44-44-15 44-15z" fill="url(#gagold)" filter="url(#gag)"/>
+<circle cx="256" cy="267" r="8" fill="#fff"/>
+</svg>

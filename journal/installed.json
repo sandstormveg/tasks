@@ -1,5 +1,5 @@
 {
- "source": "sandstormveg/Journal_system@f0b1ba47c261",
+ "source": "sandstormveg/Journal_system@5ff1822866e8",
  "files": [
   "data-template/.claude/skills/journal-steward/SKILL.md",
   "data-template/.gitattributes",
@@ -17,6 +17,11 @@
   "icons/icon-512.png",
   "icons/icon.svg",
   "icons/maskable-512.png",
+  "icons/research-192.png",
+  "icons/research-512.png",
+  "icons/research-apple-touch-icon.png",
+  "icons/research-maskable-512.png",
+  "icons/research.svg",
   "index.html",
   "manifest.webmanifest",
   "research-template/.claude/skills/research/SKILL.md",

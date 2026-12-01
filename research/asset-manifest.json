@@ -1,5 +1,5 @@
 {
- "version": "94993e759e46",
+ "version": "2c53b64ee118",
  "files": [
   "./",
   "data-template/.claude/skills/journal-steward/SKILL.md",
@@ -18,6 +18,11 @@
   "icons/icon-512.png",
   "icons/icon.svg",
   "icons/maskable-512.png",
+  "icons/research-192.png",
+  "icons/research-512.png",
+  "icons/research-apple-touch-icon.png",
+  "icons/research-maskable-512.png",
+  "icons/research.svg",
   "index.html",
   "manifest.webmanifest",
   "research-template/.claude/skills/research/SKILL.md",
