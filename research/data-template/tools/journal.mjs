@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Living Journal steward tool — bundled from sandstormveg/Journal_system (tools/journal.mjs). inputs:8aeffdc00a6fec4c
+// Living Journal steward tool — bundled from sandstormveg/Journal_system (tools/journal.mjs). inputs:7c3256b5aa8dcb84
 // Do not edit here; rebuild with `npm run bundle-cli` in the app repository.
 
 // tools/journal.mjs
@@ -1502,6 +1502,9 @@ function dayKey(date = /* @__PURE__ */ new Date(), tz = deviceTimeZone(), rollov
   const p = wallParts(shifted, tz);
   return `${p.year}-${pad(p.month)}-${pad(p.day)}`;
 }
+function isDayKey(s) {
+  return typeof s === "string" && /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(Date.parse(s + "T00:00:00Z"));
+}
 function parseDayKey(key) {
   const [y2, m, d] = key.split("-").map(Number);
   return { year: y2, month: m, day: d };
@@ -1590,6 +1593,9 @@ function build(defaults, fields, type) {
   for (const k2 of Object.keys(out)) if (out[k2] === void 0) delete out[k2];
   out.type = type;
   return out;
+}
+function makeDay(date, fields = {}) {
+  return build({ date }, { ...fields, id: date, date }, "day");
 }
 function makeProposal(fields, { now = nowIso() } = {}) {
   return build({
@@ -2249,6 +2255,22 @@ function buildProposals(repo, items, { author = "claude-code", max = 5, now, fro
   }
   return { accepted, rejected };
 }
+function rateDay(root, date, value, { scale = 10, now = isoLocal(/* @__PURE__ */ new Date()) } = {}) {
+  if (!isDayKey(date) || (/* @__PURE__ */ new Date(date + "T00:00:00Z")).toISOString().slice(0, 10) !== date) throw new Error(`not a date: ${date} (use YYYY-MM-DD)`);
+  const s = Number(scale);
+  if (!Number.isInteger(s) || s < 1) throw new Error(`scale must be a whole number of 1 or more, not ${scale}`);
+  const v2 = Number(value);
+  if (value == null || value === "" || value === true || !Number.isFinite(v2) || v2 < 0 || v2 > s) throw new Error(`rating must be a number from 0 to ${s}, not ${value}`);
+  const rel = pathFor(makeDay(date));
+  const file = path.join(root, rel);
+  const cur = existsSync(file) ? parse(rel, readFileSync(file, "utf8")) : makeDay(date, { source: { system: "device" } });
+  const next = { ...cur, rating: v2, rating_scale: s, updated: now };
+  const errors = validateRecord(next);
+  if (errors.length) throw new Error(errors.join("; "));
+  mkdirSync(path.dirname(file), { recursive: true });
+  writeFileSync(file, serialize(next));
+  return { date, rating: v2, scale: s, path: rel };
+}
 function main() {
   const a = args(process.argv.slice(2));
   const cmd = a._[0] || "help";
@@ -2256,6 +2278,11 @@ function main() {
   const tz = a.tz || deviceTimeZone();
   const today = dayKey(/* @__PURE__ */ new Date(), tz, 0);
   const now = isoLocal(/* @__PURE__ */ new Date(), tz);
+  if (cmd === "rate") {
+    const r = rateDay(root, a._[1], a._[2], { scale: a.scale ?? 10, now });
+    console.log(`rated ${r.date}: ${r.rating}/${r.scale}`);
+    return;
+  }
   const repo = loadRepo(root);
   const entries = repo.byType("entry");
   if (cmd === "status") {
@@ -2383,6 +2410,7 @@ var HELP = `journal \u2014 tools for a Living Journal data repository
   journal primer pending             Primer notes waiting for themes: their gated text and the theme list
   journal primer themes <entry> "a, b"   save 1\u20133 themes from the list (an interpretation, never an edit)
   journal primer export [--out f]    themes-only feed (default ../primer/themes.jsonl); un-toggles stick
+  journal rate <YYYY-MM-DD> <0-10> [--scale 10]   set that day's rating (your own input, e.g. a desk dial)
 
   --data <dir>   journal repository (default: current directory)
   --tz <zone>    timezone for "today" (default: this machine's)`;
@@ -2398,6 +2426,7 @@ if (isMain) {
 export {
   buildProposals,
   loadRepo,
+  rateDay,
   validate
 };
 /*! Bundled license information:
