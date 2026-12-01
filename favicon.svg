@@ -1,10 +1,32 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <rect width="64" height="64" rx="8" fill="#05070a"/>
-  <g stroke="#1de9b6" stroke-width="4" stroke-linecap="square" fill="none">
-    <path d="M4 16 V4 H16"/>
-    <path d="M48 4 H60 V16"/>
-    <path d="M60 48 V60 H48"/>
-    <path d="M16 60 H4 V48"/>
-  </g>
-  <text x="32" y="41" text-anchor="middle" font-family="'Courier New', monospace" font-weight="700" font-size="26" fill="#1de9b6">&gt;</text>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+<defs>
+<radialGradient id="tabg" cx="50%" cy="30%" r="75%"><stop offset="0" stop-color="#1de9b6" stop-opacity=".26"/><stop offset=".55" stop-color="#1de9b6" stop-opacity=".05"/><stop offset="1" stop-color="#1de9b6" stop-opacity="0"/></radialGradient>
+<pattern id="tagrid" width="32" height="32" patternUnits="userSpaceOnUse"><path d="M32 0H0V32" fill="none" stroke="#1de9b6" stroke-opacity=".07" stroke-width="2"/></pattern>
+<linearGradient id="tarim" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".7"/><stop offset=".35" stop-color="#fff" stop-opacity="0"/></linearGradient>
+<clipPath id="taclip"><rect width="512" height="512" rx="112"/></clipPath>
+<filter id="tafglow" filterUnits="userSpaceOnUse" x="-512" y="-512" width="1536" height="1536" color-interpolation-filters="sRGB">
+<feGaussianBlur in="SourceGraphic" stdDeviation="9" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter><radialGradient id="tavig" cx="50%" cy="50%" r="72%"><stop offset=".6" stop-color="#000" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity=".55"/></radialGradient>
+<linearGradient id="tachk" x1="0" y1="1" x2="1" y2="0"><stop offset="0" stop-color="#ff2bd6"/><stop offset="1" stop-color="#ff8af0"/></linearGradient>
+<linearGradient id="tabox" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#7dffe0"/><stop offset="1" stop-color="#1de9b6"/></linearGradient>
+<linearGradient id="taboxfill" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1de9b6" stop-opacity=".16"/><stop offset="1" stop-color="#1de9b6" stop-opacity=".02"/></linearGradient>
+<filter id="tag" filterUnits="userSpaceOnUse" x="-512" y="-512" width="1536" height="1536" color-interpolation-filters="sRGB">
+<feGaussianBlur in="SourceGraphic" stdDeviation="10" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter><filter id="tash" filterUnits="userSpaceOnUse" x="-512" y="-512" width="1536" height="1536"><feGaussianBlur stdDeviation="8"/></filter>
+<mask id="tacut"><rect width="512" height="512" fill="#fff"/><path d="M184 262l60 60 160-176" fill="none" stroke="#000" stroke-width="76" stroke-linecap="round" stroke-linejoin="round"/></mask></defs>
+<g clip-path="url(#taclip)"><rect width="512" height="512" fill="#05070a"/><rect width="512" height="512" fill="url(#tagrid)"/><rect width="512" height="512" fill="url(#tabg)"/>
+<rect y="0" width="512" height="512" fill="url(#tavig)"/></g>
+<rect x="30" y="30" width="452" height="452" rx="90" fill="none" stroke="#1de9b6" stroke-width="14" filter="url(#tafglow)" opacity=".9"/>
+<rect x="30" y="30" width="452" height="452" rx="90" fill="none" stroke="#1de9b6" stroke-width="12"/>
+<rect x="30" y="30" width="452" height="452" rx="90" fill="none" stroke="url(#tarim)" stroke-width="4"/>
+
+<g mask="url(#tacut)">
+  <rect x="136" y="160" width="220" height="220" rx="40" fill="url(#taboxfill)"/>
+  <rect x="136" y="160" width="220" height="220" rx="40" fill="none" stroke="#1de9b6" stroke-width="26" filter="url(#tag)" opacity=".85"/>
+  <rect x="136" y="160" width="220" height="220" rx="40" fill="none" stroke="url(#tabox)" stroke-width="24"/>
+</g>
+<path d="M184 262l60 60 160-176" transform="translate(6 12)" fill="none" stroke="#000" stroke-opacity=".7" stroke-width="44" stroke-linecap="round" stroke-linejoin="round" filter="url(#tash)"/>
+<path d="M184 262l60 60 160-176" fill="none" stroke="#ff2bd6" stroke-width="44" stroke-linecap="round" stroke-linejoin="round" filter="url(#tag)" opacity=".8"/>
+<path d="M184 262l60 60 160-176" fill="none" stroke="url(#tachk)" stroke-width="42" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M190 254l52 52" fill="none" stroke="#fff" stroke-opacity=".55" stroke-width="8" stroke-linecap="round" transform="translate(-4 -8)"/>
+<path d="M250 314l150-166" fill="none" stroke="#fff" stroke-opacity=".45" stroke-width="7" stroke-linecap="round" transform="translate(-6 -9)"/>
+<g filter="url(#tag)" fill="#ffb347"><path d="M420 92l9 25 25 9-25 9-9 25-9-25-25-9 25-9z"/><circle cx="372" cy="100" r="7"/></g>
 </svg>
