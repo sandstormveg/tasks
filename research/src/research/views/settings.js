@@ -1,20 +1,25 @@
-// Research settings: where it syncs (research/ in your private tasks data, with
-// the token you saved in Tasks), the look, saving from your computer with a
-// bookmark button, how Claude can use your library, and Marginalia, the archive's companion.
+// Research settings, in the shared layout (pattern v1, ui/settings-kit.js): Account & sync (where
+// it syncs — research/ in your private tasks data, with the token you saved in Tasks — plus the
+// Atlas and the Infodex), Appearance, Characters & voice (Marginalia), Writing & boards, Privacy
+// (what leaves this device and who can read it) and Advanced (the bookmark button, Claude's files).
 
 import { html, raw, on, toast } from "../../ui/dom.js";
 import { icon } from "../../ui/icons.js";
 import { atlasConfig, loadAtlasIndex } from "../atlas.js";
 import { cleanFolder } from "../../data/folder-remote.js";
-import { companionSettingsBlock, wireCompanionSettings } from "../../ui/companion.js";
+import { companionSettingsBlock, wireCompanionSettings, muteBlock } from "../../ui/companion.js";
 import { stringsBlock, wireStringsBlock } from "../string-settings.js";
+import { settingsPage, foldMemory, showFold, info, toggle, subhead } from "../../ui/settings-kit.js";
 
-// Same steps as the Journal's Settings → Appearance → Text size.
+// Same steps as the Journal's Settings › Appearance › Text size.
 const TEXT_SIZES = [[0.9, "Smaller"], [1, "Default"], [1.1, "Larger"], [1.22, "Largest"]];
 const inlineNotesOn = () => { try { return localStorage.getItem("research.board-inline-notes") === "true"; } catch { return false; } };
+const MOVED = { library: "app", sync: "account", atlas: "account", infodex: "account", companion: "characters", writing: "app", corkboard: "app", boards: "app", claude: "privacy" };
 
 export async function mount(el, ctx, route, ui) {
   ui.setTitle("Settings");
+  const first = MOVED[route.params[0]] || route.params[0] || "";
+  const open = foldMemory(el, first);
   // The bookmarklet opens this app with the page you're on; it's dragged, never run here.
   const appUrl = `${location.origin}${location.pathname}`;
   const bookmarklet = `javascript:(()=>{window.open(${JSON.stringify(appUrl)}+'?via=bookmarklet&url='+encodeURIComponent(location.href)+'&title='+encodeURIComponent(document.title),'_blank')})()`;
@@ -26,7 +31,8 @@ export async function mount(el, ctx, route, ui) {
     const box = el.querySelector("[data-atlas-status]");
     if (box) box.textContent = atlasStatus;
     atlasStatus = describeAtlas(await loadAtlasIndex(ctx, { refresh }));
-    render();
+    const now = el.querySelector("[data-atlas-status]");
+    if (now) now.textContent = atlasStatus;
   }
   function render() {
     const s = ctx.settings();
@@ -36,89 +42,88 @@ export async function mount(el, ctx, route, ui) {
     const conf = ctx.sync.configured();
     const where = `${s.github.owner}/${s.github.repo}${s.github.folder ? `/${s.github.folder.replace(/^\/+|\/+$/g, "")}` : ""}`;
     const themes = [["auto", "Automatic"], ["paper", "Paper"], ["ink", "Ink"], ["lantern", "Lantern"], ["terminal", "Terminal"]];
-    el.innerHTML = String(html`
-      <div class="section-title">Sync</div>
+    const account = html`
       <div class="card flat">
         ${conf ? html`<div class="notice ${st.state === "error" ? "danger" : "ok"}">${raw(icon(st.state === "error" ? "warn" : "cloud"))}<div class="grow small">
             ${st.state === "error" ? html`<b>Sync problem:</b> ${st.error}` : st.state === "syncing" ? "Syncing…" : html`Saved to <b>${where}</b>${st.lastSync ? html` · last synced ${new Date(st.lastSync).toLocaleString()}` : ""}.`}
             ${sec.githubTokenFrom ? html`<div>Using the token you saved in ${sec.githubTokenFrom}.</div>` : ""}</div>
             <button class="btn small" data-act="sync">Sync now</button></div>`
-          : html`<p class="small" style="margin-top:0">Saved on this device only. Add a GitHub token with <b>Contents: Read and write</b> on <b>${s.github.owner}/${s.github.repo}</b> to sync${ctx.host ? html` — or save one in ${ctx.host.name}, and Research will use it` : ""}.</p>
+          : html`<p class="small" style="margin-top:0">Saved on this device only. ${info(html`Add a GitHub token with <b>Contents: Read and write</b> on <b>${s.github.owner}/${s.github.repo}</b> to sync${ctx.host ? html` — or save one in ${ctx.host.name}, and Research will use it` : ""}.`)}</p>
             <label class="field"><span>Fine-grained access token</span><input class="input" type="password" data-secret="githubToken" placeholder="github_pat_…" autocomplete="off"></label>`}
-        <details class="layer" style="margin-top:10px"><summary>${raw(icon("info"))}Where it's saved</summary>
+        <details class="layer" style="margin-top:10px"><summary>${raw(icon("info"))}Where it's saved</summary><div>
           <div class="row wrap"><label class="field grow"><span>Owner</span><input class="input" data-set="github.owner" value="${s.github.owner}" autocomplete="off" autocapitalize="off"></label>
             <label class="field grow"><span>Repository</span><input class="input" data-set="github.repo" value="${s.github.repo}" autocomplete="off" autocapitalize="off"></label></div>
           <label class="field"><span>Folder in the repository</span><input class="input" data-set="github.folder" value="${s.github.folder || ""}" placeholder="none — the whole repository" autocomplete="off" autocapitalize="off"></label>
-          <p class="small faint">Research reads and writes only inside that folder, and refuses to sync to a public repository.</p>
-        </details>
+          <p class="small faint" style="margin-bottom:0">Research reads and writes only inside that folder, and refuses to sync to a public repository.</p>
+        </div></details>
       </div>
-
-      <div class="section-title">Save from your computer</div>
+      ${subhead("Atlas", html`Cards on your boards can be entries from your Atlas (<b>${atlas.owner}/${atlas.repo}</b>). Research reads only the Atlas's small index — and only when it has changed — and an entry's full file when you zoom into its card.`)}
       <div class="card flat">
-        <p class="small" style="margin-top:0">Drag this button to your browser's bookmarks bar. On any page, click it to save that page to your Deposit.</p>
-        <p><a class="btn bookmarklet" href="${bookmarklet}" data-bookmarklet draggable="true">${raw(icon("section"))}Save to Research</a></p>
-        <p class="small faint">On your phone, use Share → <b>Tasks</b> instead${ctx.host ? "" : " (once Research lives inside Tasks)"}. Or paste a link with <b>Add</b>.</p>
-      </div>
-
-      <div class="section-title">Claude</div>
-      <div class="card flat small">
-        <p style="margin-top:0">Your library is plain files in <b>${where}</b>, so a Claude session with that repository can read it. Ask things like <i>“what have I read about s-risk?”</i>, <i>“find my quotes on moral circle expansion”</i> or <i>“add this article to my research”</i>.</p>
-        <p class="faint">The folder's <code>CLAUDE.md</code> tells Claude how: cite your sources, keep your notes apart from its own reading, and never write your words for you — why, expectations, surprises, notes, quotes, drafts and syntheses are yours alone.</p>
-        <p class="faint">On your corkboards Claude may pin notes and tie red string (marked as Claude's) — but only you synthesise a connection.</p>
-        ${conf ? html`<button class="btn small" data-act="push-template">${raw(icon("upload"))}Update Claude's files in the repository</button>
-        <p class="faint" style="margin-bottom:0">Writes this version's <code>CLAUDE.md</code>, skill and query tool into ${where}. Your sources, boards and writing aren't touched.</p>` : ""}
-      </div>
-
-      <div class="section-title">Atlas</div>
-      <div class="card flat">
-        <p class="small" style="margin-top:0">Cards on your boards can be entries from your Atlas (<b>${atlas.owner}/${atlas.repo}</b>). Research reads only the Atlas's small index — and only when it has changed — and an entry's full file when you zoom into its card.</p>
-        <p class="small" data-atlas-status>${atlasStatus}</p>
+        <p class="small" style="margin-top:0" data-atlas-status>${atlasStatus}</p>
         <button class="btn small" data-act="atlas-refresh">${raw(icon("sync"))}Check for a newer Atlas</button>
-        <details class="layer" style="margin-top:10px"><summary>${raw(icon("info"))}If it says your token can't see the Atlas</summary>
+        <details class="layer" style="margin-top:10px"><summary>${raw(icon("info"))}If it says your token can't see the Atlas</summary><div>
           <p class="small">Research uses the same GitHub token as the rest of Tasks. On GitHub: <b>Settings → Developer settings → Fine-grained tokens</b>, open that token, <b>Edit</b>, and add <b>${atlas.repo}</b> under <i>Repository access</i>. Nothing to paste again — the same token just sees one more repository. (A fine-grained token has one set of permissions for all its repositories, so it will also be able to write there; Research itself only ever reads the Atlas.)</p>
           <p class="small">After you add it, the Atlas needs its index: run <code>npm run build</code> in the Atlas repo (or wait for its next build), which writes <code>generated/infodex-index.json</code>.</p>
           <div class="row wrap"><label class="field grow"><span>Owner</span><input class="input" data-atlas-set="owner" value="${atlas.owner}" autocomplete="off" autocapitalize="off"></label>
             <label class="field grow"><span>Repository</span><input class="input" data-atlas-set="repo" value="${atlas.repo}" autocomplete="off" autocapitalize="off"></label>
             <label class="field grow"><span>Branch</span><input class="input" data-atlas-set="branch" value="${atlas.branch}" autocomplete="off" autocapitalize="off"></label></div>
-        </details>
+        </div></details>
       </div>
-
-      <div class="section-title">Infodex</div>
+      ${subhead("Infodex")}
       <div class="card flat">
-        <label class="field"><span>Your Infodex's address <span class="faint">(for “Infodex” links on card pages)</span></span><input class="input" data-set-plain="infodexUrl" value="${s.infodexUrl || ""}" placeholder="https://…" inputmode="url" autocomplete="off" autocapitalize="off"></label>
-        <p class="small faint" style="margin-bottom:0">Cards are made the Infodex's way from Wikidata. To bring your own Dex cards (with their finish, Insight and questions), export them in the Infodex and choose the file under Card on any board.</p>
+        <label class="field"><span>Your Infodex's address ${info("For “Infodex” links on card pages. Cards are made the Infodex's way from Wikidata. To bring your own Dex cards (with their finish, Insight and questions), export them in the Infodex and choose the file under Card on any board.")}</span><input class="input" data-set-plain="infodexUrl" value="${s.infodexUrl || ""}" placeholder="https://…" inputmode="url" autocomplete="off" autocapitalize="off"></label>
+      </div>`;
+    const appearance = html`<div class="card flat">
+        <span class="label">Theme</span><div class="chips">${themes.map(([k, label]) => html`<button class="chip ${s.theme === k ? "on" : ""}" data-theme="${k}">${label}</button>`)}</div>
+        <span class="label" style="display:block;margin-top:12px">Text size ${info("The whole app, for reading — the same choices as the Journal. Aa is on boards, writing and journal entries: select words there for a size or colour. Wider styling is in Settings → Themes.")}</span>
+        <div class="chips">${TEXT_SIZES.map(([v, label]) => html`<button class="chip ${Number(s.textScale || 1) === v ? "on" : ""}" data-text-scale="${v}">${label}</button>`)}</div></div>`;
+    const characters = html`<div class="card flat">${muteBlock(ctx)}</div>${companionSettingsBlock("marginalia", ctx)}`;
+    const app = html`
+      ${subhead("Library")}
+      <div class="card flat">
+        ${toggle(`data-lib-previews`, s.libraryPreviews !== false, "Show website previews", "The page's picture, icon and a line about it, on cards in the Library and the Deposit. Fetched once by Claude's research tool (previews --library), sending only the link, and saved with each source. Nothing is fetched while you browse.")}
       </div>
-
-      <div class="section-title">Companion</div>
-      ${companionSettingsBlock("marginalia", ctx)}
-
-      <div class="section-title">Appearance</div>
-      <div class="card flat"><div class="chips">${themes.map(([k, label]) => html`<button class="chip ${s.theme === k ? "on" : ""}" data-theme="${k}">${label}</button>`)}</div>
-        <span class="label" style="display:block;margin-top:12px">Text size <span class="faint">— the whole app, for reading (the same choices as the Journal)</span></span>
-        <div class="chips">${TEXT_SIZES.map(([v, label]) => html`<button class="chip ${Number(s.textScale || 1) === v ? "on" : ""}" data-text-scale="${v}">${label}</button>`)}</div>
-        <p class="small faint" style="margin-bottom:0"><b>Aa</b> is on boards, writing and journal entries: select words there for a size or colour. Wider styling is in Settings → Themes.</p></div>
-
-      <div class="section-title">Library</div>
+      ${subhead("Writing")}
       <div class="card flat">
-        <label class="check"><input type="checkbox" data-lib-previews ${s.libraryPreviews !== false ? "checked" : ""}> <span>Show website previews <span class="faint">— the page's picture, icon and a line about it, on cards in the Library and the Deposit</span></span></label>
-        <p class="small faint" style="margin-bottom:0">Previews are fetched once by Claude's research tool (<code>previews --library</code>), sending only the link, and saved with each source. Nothing is fetched while you browse.</p></div>
-
-      <div class="section-title">Writing</div>
+        ${toggle("data-write-zen", s.writeZen, "Open writing in focus mode", "When you start writing a draft or notes, the box takes the whole screen. Any time: the ⤢ button by a draft or notes; Esc or the button again brings the page back. In the editor, Ctrl+F searches and [[ links one of your sources.")}
+      </div>
+      ${subhead("Corkboard")}
       <div class="card flat">
-        <label class="check"><input type="checkbox" data-write-zen ${s.writeZen ? "checked" : ""}> <span>Open writing in focus mode <span class="faint">— when you start writing a draft or notes, the box takes the whole screen</span></span></label>
-        <p class="small faint" style="margin-bottom:0">Any time: the <b>⤢</b> button by a draft or notes. <b>Esc</b> or the button again brings the page back. In the editor, <b>Ctrl+F</b> searches and <b>[[</b> links one of your sources.</p></div>
-
-      <div class="section-title">Corkboard</div>
+        ${toggle(`data-inline-notes`, inlineNotesOn(), "Edit notes on the board (no pop-up)")}
+        ${toggle("data-cork-autofit", s.corkAutoFit, "Auto-size pin text", "The words grow and shrink to fill each card, and follow it when you resize. Any pin can choose for itself under Aa › Fit to card: Auto or Fixed. Setting a size there makes it Fixed.")}
+      </div>
+      <div class="card flat" style="margin-top:10px">${stringsBlock(s)}</div>`;
+    const privacy = html`
+      ${subhead("What leaves this device")}
+      <div class="card flat small leaves">
+        <div>• <b>Your library, boards and writing</b>, to ${conf ? html`<b>${where}</b> on GitHub (private)` : "nowhere yet: sync isn't set up, so they stay on this device"}.</div>
+        <div>• <b>Claude can read them there</b>: a Claude session with that repository can read your library to answer questions and add sources. Its <code>CLAUDE.md</code> tells it to cite your sources, keep its reading apart from your notes, and never write your words — why, expectations, surprises, notes, quotes, drafts and syntheses are yours alone. On corkboards it may pin notes and tie red string, marked as its own; only you synthesise a connection.</div>
+        <div>• <b>A pinned link's address</b>, to that link's own site, when Claude's research tool fetches its preview (one plain request: no board text). Private and local addresses are never fetched.</div>
+        <div>• <b>Nothing to the Atlas</b>: Research only reads its index, with your token.</div>
+        <div>• Nothing else: no analytics, no telemetry.</div>
+      </div>`;
+    const advanced = html`
+      ${subhead("Save from your computer", html`On your phone, use Share → <b>Tasks</b> instead${ctx.host ? "" : " (once Research lives inside Tasks)"}. Or paste a link with <b>Add</b>.`)}
       <div class="card flat">
-        <label class="check"><input type="checkbox" data-inline-notes ${inlineNotesOn() ? "checked" : ""}> <span>Edit notes on the board (no pop-up)</span></label>
-        <label class="check"><input type="checkbox" data-cork-autofit ${s.corkAutoFit ? "checked" : ""}> <span>Auto-size pin text <span class="faint">— the words grow and shrink to fill each card, and follow it when you resize</span></span></label>
-        <p class="small faint" style="margin-bottom:0">Any pin can choose for itself under <b>Aa › Fit to card</b>: <b>Auto</b> or <b>Fixed</b>. Setting a size there makes it Fixed.</p></div>
-      <div class="card flat" style="margin-top:10px">${stringsBlock(s)}</div>`);
+        <p class="small" style="margin-top:0">Drag this to your bookmarks bar; click it on any page to save that page to your Deposit.</p>
+        <p style="margin-bottom:0"><a class="btn bookmarklet" href="${bookmarklet}" data-bookmarklet draggable="true">${raw(icon("section"))}Save to Research</a></p>
+      </div>
+      ${conf ? html`${subhead("Claude's files", html`Writes this version's <code>CLAUDE.md</code>, skill and query tool into ${where}. Your sources, boards and writing aren't touched.`)}
+      <div class="card flat"><button class="btn small" data-act="push-template">${raw(icon("upload"))}Update Claude's files in the repository</button></div>` : ""}`;
+    el.innerHTML = String(settingsPage({
+      account: { sub: conf ? "Syncing" : "This device only", body: account },
+      appearance: { body: appearance },
+      characters: { body: characters },
+      app: { title: "Library, writing & boards", body: app },
+      privacy: { body: privacy },
+      advanced: { body: advanced },
+    }, open));
     fillVoices?.();
   }
   let fillVoices = null;
   render();
   fillVoices = wireCompanionSettings(el, ctx, "marginalia");
+  showFold(el, first);
   checkAtlas(false);
   const off = ctx.sync.on(() => render());
   ui.cleanup(off);

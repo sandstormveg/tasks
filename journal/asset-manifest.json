@@ -1,5 +1,5 @@
 {
- "version": "e41abecaf315",
+ "version": "e6d885c8eb88",
  "files": [
   "./",
   "data-template/.claude/skills/journal-steward/SKILL.md",
@@ -122,6 +122,7 @@
   "src/ui/icons.js",
   "src/ui/lightbox.js",
   "src/ui/photo-days.js",
+  "src/ui/settings-kit.js",
   "src/ui/shell.js",
   "src/ui/swipe.js",
   "src/ui/textformat.js",

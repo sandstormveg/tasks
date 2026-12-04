@@ -31,6 +31,7 @@ const ROUTES = [
   [/^tag\/([^/]+)$/, "search", "search"],
   [/^source\/([^/]+)$/, "source", null],
   [/^settings$/, "settings", "settings"],
+  [/^settings\/([^/]+)$/, "settings", "settings"],
 ];
 
 function parseHash() {

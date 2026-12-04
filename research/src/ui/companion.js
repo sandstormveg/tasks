@@ -7,6 +7,7 @@
 // when you tap the portrait. Tap again to hush. Motion stops under reduced motion.
 
 import { html, raw, on, toast } from "./dom.js";
+import { info, toggle } from "./settings-kit.js";
 import { COMPANIONS, CHATTINESS, companionSettings } from "../core/companions.js";
 import { PACKS, clipPaths } from "../core/voicepack.js";
 
@@ -120,7 +121,7 @@ export function speak(id, text, s = {}) {
 }
 
 function playClips(id, paths, s, done, fail) {
-  const list = paths.map((p) => { const a = new Audio(new URL(`../../${p}`, import.meta.url).href); a.preload = "auto"; a.playbackRate = num(s.voiceRate, 1, 0.5, 2); return a; });
+  const list = paths.map((p) => { const a = new Audio(new URL(`../../${p}`, import.meta.url).href); a.preload = "auto"; a.playbackRate = num(s.voiceRate, 1, 0.5, 2); a.volume = num(s.voiceVolume, 1, 0, 1); return a; });
   audio = list;
   const at = (i) => {
     if (audio !== list) return;
@@ -140,6 +141,7 @@ function deviceSay(id, text, s, done) {
   if (v) { u.voice = v; u.lang = v.lang; }
   u.rate = num(s.voiceRate, c.voice.rate, 0.5, 2);
   u.pitch = num(s.voicePitch, c.voice.pitch, 0, 2);
+  u.volume = num(s.voiceVolume, 1, 0, 1);
   u.onstart = () => setTalking(id);
   u.onend = u.onerror = done;
   u.onboundary = () => document.querySelectorAll(`.portrait[data-who="${id}"]`).forEach((p) => { p.classList.remove("snap"); void p.offsetWidth; p.classList.add("snap"); });
@@ -184,7 +186,8 @@ export function mountCompanion(box, ctx, id, lines, { day, onPrompt, cleanup, pl
   on(box, "click", ".portrait[data-who]", () => {
     const now = companionSettings(ctx.settings());
     if (speaking === id) return hush();
-    if (!now.voice) return toast(`Turn on ${name()}'s voice in Settings to hear them.`, { action: "Settings", onAction: () => ctx.navigate(id === "quicksilver" ? "#/settings/companion" : "#/settings") });
+    if (ctx.settings().muteCharacters === true) return toast("All characters are muted in Settings.", { action: "Settings", onAction: () => ctx.navigate("#/settings/characters") });
+    if (!now.voice) return toast(`Turn on ${name()}'s voice in Settings to hear them.`, { action: "Settings", onAction: () => ctx.navigate("#/settings/characters") });
     if (!speak(id, box._companion.lines.map((l) => l.text), now)) toast("This browser can't speak.", { error: true });
   });
   on(box, "click", "[data-companion-prompt]", (e, b) => box._companion.onPrompt?.(b.dataset.companionPrompt));
@@ -201,32 +204,56 @@ export function mountCompanion(box, ctx, id, lines, { day, onPrompt, cleanup, pl
 
 // ---------- settings ----------
 
-/** The companion's block for a Settings page. Wire it with wireCompanionSettings. */
+// Settings pattern v1 (ui/settings-kit.js): one "Mute all characters" switch for the app, then per
+// character one Voice dropdown (Off / named voices / device voice) with ▶ Test beside it, and an
+// Adjust fold for volume, speed and pitch.
+
+const ROLE = {
+  marginalia: "An archive automaton who greets you with the library's state: what's new, what's waiting, red strings still open.",
+  quicksilver: "A wandering bard-alchemist who offers a question when you open the Journal and notices what's moving in Reflect.",
+};
+
+/** Off, a named voice's id, or "device". */
+export function voiceChoice(id, s) {
+  if (!s.voice) return "off";
+  if (s.voicePack === "") return "device";
+  const ids = PACKS[id].voices.map((v) => v.id);
+  return ids.includes(s.voicePack) ? s.voicePack : ids[0];
+}
+
+/** The app-wide mute switch, first in Characters & voice. */
+export const muteBlock = (ctx) => toggle('data-mute-characters', ctx.settings().muteCharacters === true, "Mute all characters",
+  "No character speaks, even when you tap a portrait. Their lines still show; turn them off one by one below.");
+
+/** The companion's block for Settings › Characters & voice. Wire it with wireCompanionSettings. */
 export function companionSettingsBlock(id, ctx, { themes = false, reflect = false } = {}) {
   const c = COMPANIONS[id];
   const s = companionSettings(ctx.settings());
+  const name = s.name || c.name;
+  const choice = voiceChoice(id, s);
+  const volume = s.voiceVolume ?? 1;
   return html`<div class="card flat companion-settings" data-companion-settings="${id}">
-    <div class="row" style="gap:12px;align-items:center">${portrait(id, { label: `Hear ${s.name || c.name}` })}
-      <p class="small" style="margin:0"><b>${s.name || c.name}</b> — ${id === "marginalia" ? "an ancient archive automaton who greets you with the library's state, points out gaps and red strings, and suggests what to read next." : "a wandering bard-alchemist who offers a gentle question when you open the Journal, notices what's moving in Reflect, and asks rather than tells."} Lines come from templates — no AI runs when you open the app.</p></div>
-    <label class="check"><input type="checkbox" data-cs="on" ${s.on ? "checked" : ""}> ${reflect ? html`Show ${c.name} on Today` : html`Show ${c.name}`}</label>
-    ${reflect ? html`<label class="check"><input type="checkbox" data-cs="reflect" ${s.reflect ? "checked" : ""}> Insights in Reflect: as you open Overview, Review, Questions, Patterns or Changes, ${c.name} points out what's worth a look (worked out on this device from your meta-record and ratings; no AI, never quoting entries)</label>` : ""}
+    <div class="row cs-head">${portrait(id, { label: `Hear ${name}` })}<b class="grow">${name}</b>${info(html`${ROLE[id]} Lines come from templates: no AI runs, and nothing leaves this device.`, `About ${name}`)}</div>
+    ${toggle('data-cs="on"', s.on, reflect ? `Show ${c.name} on Today` : `Show ${c.name}`)}
+    ${reflect ? toggle('data-cs="reflect"', s.reflect, "Notes in Reflect", `As you open Overview, Review, Questions, Patterns or Changes, ${c.name} says what's there. Worked out on this device from your meta-record and ratings; no AI, never quoting entries.`) : ""}
+    ${themes ? toggle('data-cs="themes"', s.themes, "Mention recurring tags", "A #tag that came up three or more times this week, counted on this device from entries that aren't sealed. Nothing is sent anywhere.") : ""}
     <div class="row wrap">
       <label class="field grow"><span>Name</span><input class="input" data-cs="name" value="${s.name}" placeholder="${c.name}" maxlength="24" autocomplete="off"></label>
       <label class="field grow"><span>Chattiness</span><select class="select" data-cs="chattiness">${Object.entries(CHATTINESS).map(([k, label]) => html`<option value="${k}" ${s.chattiness === k ? "selected" : ""}>${label}</option>`)}</select></label>
     </div>
-    ${themes ? html`<label class="check"><input type="checkbox" data-cs="themes" ${s.themes ? "checked" : ""}> Notice themes: mention a #tag that keeps coming back this week (counted on this device from entries that aren't sealed; nothing is sent anywhere)</label>` : ""}
-    <label class="check"><input type="checkbox" data-cs="voice" ${s.voice ? "checked" : ""}> Voice: tap the portrait to hear ${c.name} (tap again to hush)</label>
-    <div class="field"><span>Voice</span><div class="pack-list">
-      ${PACKS[id].voices.map((v, i) => html`<div class="pack-row"><label class="check"><input type="radio" name="voicePack-${id}" data-cs="voicePack" value="${v.id}" ${(s.voicePack ?? PACKS[id].voices[0].id) === v.id ? "checked" : ""}> ${v.label}</label><button type="button" class="btn small ghost" data-cs-preview="${id}:${v.id}" aria-label="Hear ${v.label}">▶</button></div>`)}
-      <div class="pack-row"><label class="check"><input type="radio" name="voicePack-${id}" data-cs="voicePack" value="" ${s.voicePack === "" ? "checked" : ""}> This device's voice (set below)</label></div>
-    </div></div>
-    <p class="small muted">The named voices are recorded with Piper, a free offline voice engine, and play from this site. Lines with your own words in them (titles, tags) always use the device voice, so nothing personal is ever recorded.</p>
-    <div class="row wrap">
-      <label class="field grow"><span>Device voice</span><select class="select" data-cs="voiceName" data-cs-voices></select></label>
-      <label class="field grow"><span>Speed</span><input class="input" type="range" data-cs="voiceRate" min="0.6" max="1.6" step="0.05" value="${s.voiceRate ?? c.voice.rate}"></label>
-      <label class="field grow"><span>Pitch</span><input class="input" type="range" data-cs="voicePitch" min="0.5" max="2" step="0.05" value="${s.voicePitch ?? c.voice.pitch}"></label>
+    <div class="cs-voice">
+      <label class="field grow"><span>Voice ${info("The named voices are recorded with Piper, a free offline voice engine, and play from this site. Lines with your own words in them (titles, tags) always use the device voice, so nothing personal is ever recorded.", "About the voices")}</span><select class="select" data-cs-voice>
+        <option value="off" ${choice === "off" ? "selected" : ""}>Off</option>
+        ${PACKS[id].voices.map((v) => html`<option value="${v.id}" ${choice === v.id ? "selected" : ""}>${v.label}</option>`)}
+        <option value="device" ${choice === "device" ? "selected" : ""}>This device's voice</option></select></label>
+      <button type="button" class="btn small" data-cs-test aria-label="Test ${name}'s voice">▶ Test</button>
     </div>
-    <button type="button" class="btn small" data-cs-test>▶ Hear ${s.name || c.name}</button>
+    <details class="layer cs-adjust"><summary>Adjust</summary><div>
+      <label class="field"><span>Volume</span><input class="input" type="range" data-cs="voiceVolume" min="0.1" max="1" step="0.05" value="${volume}"></label>
+      <label class="field"><span>Speed</span><input class="input" type="range" data-cs="voiceRate" min="0.6" max="1.6" step="0.05" value="${s.voiceRate ?? c.voice.rate}"></label>
+      <label class="field"><span>Pitch <span class="faint">(device voice)</span></span><input class="input" type="range" data-cs="voicePitch" min="0.5" max="2" step="0.05" value="${s.voicePitch ?? c.voice.pitch}"></label>
+      <label class="field"><span>Device voice</span><select class="select" data-cs="voiceName" data-cs-voices></select></label>
+    </div></details>
   </div>`;
 }
 
@@ -238,27 +265,42 @@ function fillVoices(sel, chosen, kind) {
 
 export function wireCompanionSettings(el, ctx, id) {
   const c = COMPANIONS[id];
-  const fill = () => fillVoices(el.querySelector(`[data-companion-settings="${id}"] [data-cs-voices]`), companionSettings(ctx.settings()).voiceName, c.voice.kind);
+  const scope = `[data-companion-settings="${id}"]`;
+  const fill = () => fillVoices(el.querySelector(`${scope} [data-cs-voices]`), companionSettings(ctx.settings()).voiceName, c.voice.kind);
   fill();
   if (typeof speechSynthesis !== "undefined") speechSynthesis.addEventListener?.("voiceschanged", fill, { once: true });
-  on(el, "change", `[data-companion-settings="${id}"] [data-cs]`, async (e, f) => {
-    const k = f.dataset.cs;
-    const v = f.type === "checkbox" ? f.checked : f.type === "range" ? Number(f.value) : f.value.trim();
-    await ctx.saveSettings({ companion: { ...(ctx.settings().companion || {}), [k]: v } });
+  const save = async (patch) => {
+    await ctx.saveSettings({ companion: { ...(ctx.settings().companion || {}), ...patch } });
     toast("Saved", { timeout: 1200 });
-  });
-  const test = () => {
-    const s = companionSettings(ctx.settings());
-    if (speaking === id) return hush();
-    const lines = PACKS[id].preview;
-    speak(id, lines[Math.floor(Math.random() * lines.length)], s) || toast("This browser can't speak.", { error: true });
   };
-  on(el, "click", `[data-companion-settings="${id}"] [data-cs-preview]`, (e, b) => {
-    const s = companionSettings(ctx.settings()), lines = PACKS[id].preview, line = lines[Math.floor(Math.random() * lines.length)];
-    if (!hasClips(b.dataset.csPreview, line)) toast("That voice isn't on this device yet; the device voice will say it.");
-    speak(id, line, { ...s, pack: b.dataset.csPreview }) || toast("This browser can't speak.", { error: true });
+  on(el, "change", `${scope} [data-cs]`, (e, f) => {
+    const k = f.dataset.cs;
+    save({ [k]: f.type === "checkbox" ? f.checked : f.type === "range" ? Number(f.value) : f.value.trim() });
   });
-  on(el, "click", `[data-companion-settings="${id}"] [data-cs-test]`, test);
-  on(el, "click", `[data-companion-settings="${id}"] .portrait`, test);
+  on(el, "change", `${scope} [data-cs-voice]`, (e, f) => {
+    const v = f.value;
+    save(v === "off" ? { voice: false } : v === "device" ? { voice: true, voicePack: "" } : { voice: true, voicePack: v });
+  });
+  // ▶ Test plays what the dropdown says now; with the voice Off, it plays the first named voice.
+  const test = () => {
+    if (speaking === id) return hush();
+    if (ctx.settings().muteCharacters === true) return toast("All characters are muted.");
+    const s = companionSettings(ctx.settings());
+    const lines = PACKS[id].preview, line = lines[Math.floor(Math.random() * lines.length)];
+    const choice = el.querySelector(`${scope} [data-cs-voice]`)?.value || voiceChoice(id, s);
+    const pack = choice === "device" ? "" : `${id}:${choice === "off" ? PACKS[id].voices[0].id : choice}`;
+    if (pack && !hasClips(pack, line)) toast("That voice isn't on this device yet; the device voice will say it.");
+    speak(id, line, { ...s, pack }) || toast("This browser can't speak.", { error: true });
+  };
+  on(el, "click", `${scope} [data-cs-test]`, test);
+  on(el, "click", `${scope} .portrait`, test);
+  if (!el._muteWired) {
+    el._muteWired = true;
+    on(el, "change", "[data-mute-characters]", async (e, f) => {
+      if (f.checked) hush();
+      await ctx.saveSettings({ muteCharacters: f.checked });
+      toast(f.checked ? "All characters muted" : "Characters can speak again", { timeout: 1600 });
+    });
+  }
   return fill; // call again after the settings page redraws
 }
