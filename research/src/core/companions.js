@@ -39,6 +39,7 @@ export function companionSettings(s = {}) {
     voicePack: typeof c.voicePack === "string" ? c.voicePack : null,
     voiceRate: Number.isFinite(Number(c.voiceRate)) && c.voiceRate !== "" && c.voiceRate != null ? Number(c.voiceRate) : null,
     voicePitch: Number.isFinite(Number(c.voicePitch)) && c.voicePitch !== "" && c.voicePitch != null ? Number(c.voicePitch) : null,
+    voiceVolume: Number.isFinite(Number(c.voiceVolume)) && c.voiceVolume !== "" && c.voiceVolume != null ? Math.min(1, Math.max(0, Number(c.voiceVolume))) : null,
     themes: c.themes === true,
     // Quicksilver only: "on" is Today; "reflect" is the Reflect tabs (on unless turned off).
     reflect: c.reflect !== false,
@@ -102,18 +103,18 @@ export function marginaliaLines(st, { chattiness = "normal", seed = 0 } = {}) {
   const lines = [];
   const opener = pick(["Ah, you're back.", "The stacks are awake.", "Welcome to the archive.", "Lens polished. Shall we?", "Another day among the shelves."], seed);
   if (!st.total) lines.push({ text: `${opener} The shelves are bare. Paste anything into the donut and I'll find it a shelf.` });
-  else if (st.newToday) lines.push({ text: `${opener} ${N(st.newToday, "new arrival")} today. Let me find ${st.newToday === 1 ? "it" : "them"} a shelf.` });
+  else if (st.newToday) lines.push({ text: `${opener} ${N(st.newToday, "new arrival")} today.` });
   else if (st.deposit) lines.push({ text: `${opener} ${N(st.deposit, "thing")} in the Deposit, waiting to be shelved.` });
   else lines.push({ text: `${opener} ${pick(["Everything is shelved. A rare and suspicious calm.", `${N(st.total, "source")} catalogued, nothing waiting at the door.`, "The Deposit is empty. I dusted it anyway."], seed >> 3)}` });
 
   if (st.answered) lines.push({ text: st.answered.count === 1 ? `I've left notes in the margins of “${cut(st.answered.title)}”, as you asked.` : `I've written in the margins of ${N(st.answered.count, "source")} you asked about.`, href: `#/source/${st.answered.id}` });
   else if (st.waiting) lines.push({ text: `${N(st.waiting, "question")} on my desk. I'll take ${st.waiting === 1 ? "it" : "them"} up on my next round.` });
 
-  if (st.red) lines.push({ text: st.red.count === 1 ? `One red string on “${cut(st.red.title, 40)}” is still unexplained. What joins them?` : `${N(st.red.count, "red string")} on “${cut(st.red.title, 40)}” are still unexplained. What can we discover?`, href: `#/board/${st.red.board}` });
-  if (st.next) lines.push({ text: st.next.status === "reading" ? `You left off in “${cut(st.next.title)}”. Shall we go back in?` : `Next on the shelf, if you'll take my suggestion: “${cut(st.next.title)}”.`, href: `#/source/${st.next.id}` });
+  if (st.red) lines.push({ text: st.red.count === 1 ? `One red string on “${cut(st.red.title, 40)}” is still unexplained.` : `${N(st.red.count, "red string")} on “${cut(st.red.title, 40)}” are still unexplained.`, href: `#/board/${st.red.board}` });
+  if (st.next) lines.push({ text: st.next.status === "reading" ? `You left off in “${cut(st.next.title)}”.` : `Next on the shelf: “${cut(st.next.title)}”.`, href: `#/source/${st.next.id}` });
 
   if (chattiness === "chatty") {
-    if (st.surprised) lines.push({ text: `You marked “${cut(st.surprised.title, 40)}” as surprising. Those are always the interesting ones.`, href: `#/source/${st.surprised.id}` });
+    if (st.surprised) lines.push({ text: `You marked “${cut(st.surprised.title, 40)}” as surprising.`, href: `#/source/${st.surprised.id}` });
     else lines.push({ text: pick(["A contradiction is just two truths that haven't met properly.", "I never pretend to know. I only pretend to be patient.", "Every margin is an invitation.", "Ink-stained fingers are a sign of good company."], seed >> 5) });
   }
   return limit(lines, chattiness);
@@ -178,10 +179,10 @@ export function quicksilverLines(st, { chattiness = "normal", seed = 0 } = {}) {
     afternoon: ["Afternoon. Halfway through the story.", "Ah, the middle of the day, where the plot thickens."],
     evening: ["Evening. Time to distil the day.", "The lute's tuned. How did today go?"],
   }[part];
-  if (st.today) lines.push({ text: pick([`${N(st.today, "entry", "entries")} already today. The mixture's taking shape.`, "You've written today. Anything still settling?", "Already some ink on today's page. More, or let it rest?"], seed) });
-  else if (st.since >= 4) lines.push({ text: pick(["It's been a little while. No need to catch up — even a single word counts.", `${st.since} days of quiet. No entry needed; start wherever you are.`], seed) });
-  // Nothing written yet today and the day's winding down: a gentle invite, never a nag.
-  else if (st.hour >= 17) lines.push({ text: pick(["Nothing in the vials yet today. A few lines before the day closes?", "The page for today is still blank. Even one line will do.", "Evening, and today's still unwritten. Want to set down a moment from it?"], seed), invite: true });
+  if (st.today) lines.push({ text: pick([`${N(st.today, "entry", "entries")} already today. The mixture's taking shape.`, "You've written today.", "Already some ink on today's page."], seed) });
+  else if (st.since >= 4) lines.push({ text: pick(["It's been a little while since the last entry.", `${st.since} days of quiet on the page.`], seed) });
+  // Nothing written yet today and the day's winding down: say so, without asking for anything (characters describe, never nudge).
+  else if (st.hour >= 17) lines.push({ text: pick(["Nothing in the vials yet today.", "Today's page is still blank.", "Evening, and today's page is still blank."], seed), invite: true });
   else lines.push({ text: pick(hello, seed) });
 
   const prompt = PROMPTS[seed % PROMPTS.length];
@@ -192,8 +193,7 @@ export function quicksilverLines(st, { chattiness = "normal", seed = 0 } = {}) {
     lines.push({ text: pick([`#${tag} has come up ${n} times this week. A theme, perhaps? What does it reveal?`, `${n} entries this week touch #${tag}. I wonder what it's distilling into.`, `The #${tag} vial keeps glowing — ${n} times this week. What do you make of it?`], seed >> 2), href: `#/search?q=${encodeURIComponent(`#${tag}`)}` });
   }
   if (chattiness === "chatty") {
-    if (st.streak >= 3) lines.push({ text: `${st.streak} days running. That's a ballad, not a diary.` });
-    else lines.push({ text: pick(["Lead into gold takes time. So do days.", "I only ask questions. The meaning is yours to keep.", "A patched coat has the best stories.", "No wrong answers. Only interesting ones."], seed >> 4) });
+    lines.push({ text: pick(["Lead into gold takes time. So do days.", "I only ask questions. The meaning is yours to keep.", "A patched coat has the best stories.", "No wrong answers. Only interesting ones."], seed >> 4) });
   }
   // Quiet keeps just one line: the day's question if there's no entry yet, else the greeting.
   if (chattiness === "quiet") return [lines.find((l) => l.prompt) || lines[0]];
@@ -216,13 +216,13 @@ export function reflectLines(tab, st, { chattiness = "normal", seed = 0 } = {}) 
   const add = (text, href) => lines.push(href ? { text, href } : { text });
 
   if (tab === "") {
-    if (st.pending) add(`${N(st.pending, "proposal")} waiting for you. Best read while the ink's still wet.`, "#/reflect/review");
+    if (st.pending) add(`${N(st.pending, "proposal")} waiting for you.`, "#/reflect/review");
     if (st.stale) add(`Your ${st.stale.section} statement hasn't been looked at in ${monthsAgo(st.stale.days)}. Does it still fit the person writing now?`, `#/claim/${st.stale.id}`);
-    if (st.underReview) add(`${N(st.underReview, "statement")} under review since something changed. Ready to settle ${st.underReview === 1 ? "it" : "them"}?`);
+    if (st.underReview) add(`${N(st.underReview, "statement")} under review since something changed.`);
     if (st.unevidenced) add(`${N(st.unevidenced, "statement")} without a single entry linked. What would count as evidence, for or against?`);
     if (!st.claims) add("Nothing in your meta-record yet. Start with one line about what you're trying to understand. Add it in your own words below.");
     if (st.weekDue) add("Your week's review is ready. Seven days, one look back.", "#/reflect/review");
-    else if (!lines.length) add(pick(["Everything here has been looked at lately. A good moment to ask what's missing.", "Your model of yourself is in good repair. What's the one part you're least sure of?"], seed));
+    else if (!lines.length) add(pick(["Everything here has been looked at lately.", "Every statement has been looked at lately."], seed));
   }
 
   if (tab === "review") {
@@ -245,13 +245,13 @@ export function reflectLines(tab, st, { chattiness = "normal", seed = 0 } = {}) 
         : gap < -0.15 ? `The AI guessed you'd take up ${pct(st.cal.meanPred)}; you took ${pct(st.cal.base)}. It's more timid about you than it needs to be.`
           : `Over ${st.cal.n} decisions the AI's guesses about you are roughly right (${pct(st.cal.meanPred)} predicted, ${pct(st.cal.base)} taken up). Calibrated, but is it surprising you?`);
     } else if (st.cal?.n) add(`${N(st.cal.n, "decision")} so far. A few more and we'll see how well the AI predicts you.`);
-    if (st.topReject) add(`Your most common reason to reject: “${st.topReject.label}” (${st.topReject.n}). Worth teaching it.`);
-    if (st.pending && !lines.length) add(`${N(st.pending, "proposal")} to weigh. Edit any of them into your own words; that's what they're for.`);
+    if (st.topReject) add(`Your most common reason to reject: “${st.topReject.label}” (${st.topReject.n}).`);
+    if (st.pending && !lines.length) add(`${N(st.pending, "proposal")} to weigh.`);
     if (!st.pending && !lines.length) add("Nothing to weigh just now. The quiet between proposals is yours.");
   }
 
   if (tab === "questions") {
-    if (st.top) add("This one rose to the top today. Even a sentence counts as an answer.", `#/today?q=${st.top.id}`);
+    if (st.top) add("This one rose to the top today.", `#/today?q=${st.top.id}`);
     if (st.oldest && st.oldest.weeks >= 4 && st.oldest.id !== st.top?.id) add(`One question has waited ${st.oldest.weeks} weeks. Still worth asking, or has it answered itself?`, `#/today?q=${st.oldest.id}`);
     if (st.answeredMonth) add(`${N(st.answeredMonth, "question")} answered this month. Do the answers agree with each other?`);
     if (!st.open) add("No open questions. Is there something you keep circling without asking it outright?");
@@ -265,14 +265,14 @@ export function reflectLines(tab, st, { chattiness = "normal", seed = 0 } = {}) 
       if (st.lower) add(`${st.lower.f} tends to come with lower-rated days (${st.lower.diff}). Does it weigh on the day, or turn up on days that were already heavy?`);
       if (!st.higher && !st.lower) add("Nothing stands out clearly yet. That's information too: no single thing makes or breaks your days.");
     }
-    if (st.predictions && st.predictions.total >= 2) add(st.predictions.missed ? `You've surprised yourself ${st.predictions.missed} of ${st.predictions.total} times guessing your best days. Those are the ones that teach.` : `Your guesses have matched ${st.predictions.matched + st.predictions.partly} of ${st.predictions.total} times. You know yourself well, or the patterns are obvious.`);
+    if (st.predictions && st.predictions.total >= 2) add(st.predictions.missed ? `You've surprised yourself ${st.predictions.missed} of ${st.predictions.total} times guessing your best days.` : `Your guesses have matched ${st.predictions.matched + st.predictions.partly} of ${st.predictions.total} times.`);
   }
 
   if (tab === "changes") {
     if (st.lastRevision) add(`You last changed your mind on ${st.lastRevision.day}. What did you see then that you hadn't before?`, `#/claim/${st.lastRevision.id}`);
-    if (st.recent30) add(`${N(st.recent30, "change")} in the last month. A model that moves is a model that's learning.`);
-    else if (st.total) add("No changes in the last month. Steady, or just unexamined?");
-    if (st.rejected30) add(`You turned down ${N(st.rejected30, "suggestion")} this month. Saying no is how the picture stays yours.`);
+    if (st.recent30) add(`${N(st.recent30, "change")} in the last month.`);
+    else if (st.total) add("No changes in the last month.");
+    if (st.rejected30) add(`You turned down ${N(st.rejected30, "suggestion")} this month.`);
     if (!st.total) add("No history yet. Once you accept, correct or retire something, its story is kept here.");
   }
 
