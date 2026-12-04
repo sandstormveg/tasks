@@ -2388,6 +2388,16 @@
       "completedDate": "2026-11-25",
       "note": "",
       "images": []
+    },
+    {
+      "id": "pay-utility-bills-mwn8cp8f",
+      "title": "pay utility bills",
+      "category": "Life Admin",
+      "created": "2026-11-19",
+      "notes": "",
+      "assist": false,
+      "completedDate": "2026-12-04",
+      "note": "Completed on watch"
     }
   ]
 }
