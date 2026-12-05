@@ -14,6 +14,7 @@ import { autoProgress, hasObjectives } from "../core/objectives.js";
 import { stepsDoc, mergeStepsDoc } from "../core/steps.js";
 import { setUntoggled } from "../core/primer.js";
 import { noticesDoc } from "../core/notices.js";
+import { guildStatsDoc } from "../core/welcome.js";
 import { QuestRemote, readPublic, GitHubError } from "./github.js";
 
 const KEY = "adventurer:";
@@ -57,6 +58,8 @@ export class Store {
     this.noticesSeen = load("noticesSeen", null); // notice ids at the last sync; null means never synced
     this.noticesAsked = load("noticesAsked", false); // asked for notification permission once
     this.reminders = load("reminders", {}); // {brassDay: "YYYY-MM-DD"}
+    this.guildStats = load("guildStats", null); // tasks-data guild/stats.json (schema 1), read-only
+    this.lastVisit = load("lastVisit", null); // ISO time the board was last opened on this device
     this.portrait = load("portrait", ""); // the guild card's picture (a small JPEG data URL): this device only, never synced
     this.listeners = new Set();
   }
@@ -71,6 +74,7 @@ export class Store {
     save("importedWorkouts", this.importedWorkouts); save("workoutsImportedAt", this.workoutsImportedAt); save("lastWorkout", this.lastWorkout); save("lastImport", this.lastImport);
     save("notices", this.notices); save("noticesSeen", this.noticesSeen); save("noticesAsked", this.noticesAsked);
     save("reminders", this.reminders);
+    save("guildStats", this.guildStats); save("lastVisit", this.lastVisit);
   }
 
   all() { return Object.values(this.quests).map((x) => normalize(x.q)); }
@@ -112,6 +116,7 @@ export class Store {
   setLastImport(r) { this.lastImport = r; this.persist(); this.emit({ op: "stats" }); }
   setNoticesSeen(ids) { this.noticesSeen = [...ids]; this.persist(); }
   setNoticesAsked(v = true) { this.noticesAsked = !!v; this.persist(); }
+  setLastVisit(iso) { this.lastVisit = iso; save("lastVisit", iso); }
   setBrassDay(day) { this.reminders = { ...this.reminders, brassDay: day }; this.persist(); }
 
   setSettings(patch) { this.settings = { ...this.settings, ...patch }; save("settings", this.settings); this.emit({ op: "settings" }); }
@@ -196,6 +201,10 @@ export async function sync(store, { token, owner, repo, folder, publicRepo, temp
   // Another World's notices: read-only, and a missing file means nothing posted yet.
   const noticesFile = await remote.readAny("anotherworld/notices.json");
   store.notices = { doc: noticesFile ? noticesDoc(noticesFile.text) : null, sha: noticesFile?.sha || null };
+
+  // The shared stats snapshot: read-only, tools/stats.mjs writes it. Missing or broken means none.
+  const guildFile = await remote.readAny("guild/stats.json");
+  store.guildStats = guildStatsDoc(guildFile?.text);
 
   // Seed the folder once: README, Claude rules and the guild master's tool.
   const top = await remote.list("");

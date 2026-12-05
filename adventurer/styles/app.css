@@ -140,6 +140,7 @@ a { color: var(--accent-2); }
 .relay:not([open]) .relay-first { display: block; flex: 1; min-width: 0; }
 .relay-box { padding: 0 12px 10px 64px; font-size: .9rem; }
 .relay-box p { margin: 2px 0; }
+.welcome-src { margin: 0; padding: 0 12px 10px 64px; }
 .relay-counter { cursor: pointer; }
 .relay-counter .joy-tip { margin: 0 10px 10px; }
 .relay-counter.coach-counter .relay-box { padding-left: 64px; }
@@ -234,6 +235,25 @@ dialog.sheet::backdrop { background: rgba(0, 0, 0, .7); }
 fieldset { border: 1px solid var(--grid); border-radius: 8px; padding: 10px 12px; display: grid; gap: 8px; }
 legend { padding: 0 6px; text-transform: uppercase; letter-spacing: .1em; font-size: .78rem; color: var(--accent-2); }
 .check { display: flex; gap: 8px; align-items: center; }
+
+/* Settings pattern v1: one foldable <details> per section, remembered on this device. */
+.settings-section { border: 1px solid var(--grid); border-radius: 8px; background: var(--panel); }
+.settings-section > summary { display: flex; align-items: center; gap: 8px; padding: 10px 12px; cursor: pointer; list-style: none; font-size: .78rem; letter-spacing: .1em; text-transform: uppercase; color: var(--accent-2); }
+.settings-section > summary::-webkit-details-marker { display: none; }
+.settings-section > summary::before { content: "▸"; color: var(--muted); font-size: .9rem; }
+.settings-section[open] > summary::before { content: "▾"; }
+.settings-section[open] > summary { border-bottom: 1px solid var(--grid); }
+.settings-body { display: grid; gap: 8px; padding: 10px 12px; }
+.settings-sub { margin: 4px 0 0; font-size: .8rem; letter-spacing: .1em; text-transform: uppercase; color: var(--muted); }
+.character { display: grid; gap: 8px; border: 1px solid var(--grid); border-radius: 6px; padding: 10px; }
+.voice-row { display: flex; align-items: end; gap: 8px; flex-wrap: wrap; }
+.voice-row .field { flex: 1; min-width: 150px; }
+.adjust { border-top: 1px dashed var(--grid); padding-top: 7px; }
+.adjust > summary { cursor: pointer; font-size: .85rem; color: var(--muted); }
+.privacy-list { margin: 0; padding-left: 18px; display: grid; gap: 5px; font-size: .86rem; }
+.privacy-list code { color: var(--text); }
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+.hint[title] { cursor: help; }
 .toasts { position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%); display: grid; gap: 6px; z-index: 100; width: min(92vw, 460px); }
 .toast { background: var(--panel-2); border: 1px solid var(--accent-2); border-radius: 6px; padding: 9px 12px; display: flex; gap: 10px; align-items: center; justify-content: space-between; }
 .toast.error { border-color: var(--accent); }

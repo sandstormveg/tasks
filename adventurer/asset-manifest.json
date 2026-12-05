@@ -1,5 +1,5 @@
 {
- "version": "c19524bfc937",
+ "version": "4e2581b04801",
  "files": [
   "./",
   "fonts/caveat-700.woff2",
@@ -40,6 +40,7 @@
   "src/core/steps.js",
   "src/core/tasklink.js",
   "src/core/voicepack.js",
+  "src/core/welcome.js",
   "src/core/workouts.js",
   "src/data/checkin.js",
   "src/data/github.js",

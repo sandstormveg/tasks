@@ -1,5 +1,5 @@
 {
- "source": "sandstormveg/Adventurer@267bdf7ab9af",
+ "source": "sandstormveg/Adventurer@429a1bda45b0",
  "files": [
   "fonts/caveat-700.woff2",
   "fonts/caveat-OFL.txt",
@@ -39,6 +39,7 @@
   "src/core/steps.js",
   "src/core/tasklink.js",
   "src/core/voicepack.js",
+  "src/core/welcome.js",
   "src/core/workouts.js",
   "src/data/checkin.js",
   "src/data/github.js",

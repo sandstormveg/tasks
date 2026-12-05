@@ -17,7 +17,8 @@ import { geosearchUrl, scoutQuests } from "../core/scout.js";
 import { relayCounter, relayBubble } from "../ui/relay.js";
 import { announce } from "../ui/moments.js";
 import { trackJog } from "../ui/jog.js";
-import { attributeGains } from "../core/stats.js";
+import { attributeGains, snapshot } from "../core/stats.js";
+import { welcomeBack, pickStats } from "../core/welcome.js";
 import { recommend, suggestionQuest, SUGGEST } from "../core/balance.js";
 import { uploadPhoto } from "../data/media.js";
 import { activeNotices } from "../core/notices.js";
@@ -25,10 +26,25 @@ import { activeNotices } from "../core/notices.js";
 const ORIGIN_TAG = { task: "From your tasks", inferred: "Inferred", request: "Your request", guild: "Guild master", local: "Nearby", self: "Self-posted", training: "Trainer", test: "Grade test" };
 const FILTERS = { open: "Open", requested: "Requests", closed: "Closed" };
 
+/**
+ * Joy's welcome-back note, desktop only (a fine pointer on a wide screen, not the Android shell).
+ * Records this visit, then describes what happened since the one before. Null when there's nothing to say.
+ */
+function desktopWelcome(ctx) {
+  const cap = window.Capacitor;
+  if (cap?.isNativePlatform?.() || !matchMedia("(pointer: fine) and (min-width: 900px)").matches) return null;
+  const store = ctx.store, now = ctx.now(), lastSeen = store.lastVisit;
+  store.setLastVisit(now);
+  const history = store.tasks.history || [];
+  const stats = pickStats(store.guildStats, snapshot(ctx.quests(), history, now), now);
+  return welcomeBack({ quests: ctx.quests().filter((q) => q.giver !== "trainer"), history, lastSeen, now, stats });
+}
+
 export async function mount(el, ctx, route, ui) {
   postBalance(ctx);
   let filter = "open";
   let nudged = false;
+  const welcome = desktopWelcome(ctx); // once per visit, before this visit is recorded
   // A push-up quest on the board: warm the pose model now so its camera turn-in is instant.
   if (ctx.quests().some((q) => OPEN.has(q.status) && q.proof?.type === "reps" && q.giver !== "trainer")) import("../vision/reps-sheet.js").then((m) => m.preloadPose()).catch(() => {});
   const draw = () => {
@@ -53,7 +69,9 @@ export async function mount(el, ctx, route, ui) {
       toast(ready.length === 1 ? `“${ready[0].title}” — its task is done in Tasks. Turn the quest in to claim the XP.` : `${ready.length} quests have their tasks done in Tasks. Turn them in to claim the XP.`, { timeout: 7000 });
     }
     el.innerHTML = String(html`
-      ${s.relay ? relayCounter(s.relayName, greet(board, { chattiness: s.chattiness }), balanceTip(d)) : ""}
+      ${s.relay ? (welcome
+        ? relayCounter(s.relayName, welcome.lines, [html`<p class="muted small welcome-src">${welcome.source}</p>`, balanceTip(d)])
+        : relayCounter(s.relayName, greet(board, { chattiness: s.chattiness }), balanceTip(d))) : ""}
       <div class="board-head">
         <div class="rankline"><span class="rank-badge">${d.rank.id}</span><span>${d.rank.title}</span><span class="muted">Lv ${d.level.level} · ${d.xp} XP</span></div>
         <div class="row wrap">
