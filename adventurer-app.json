@@ -1,6 +1,6 @@
 {
-  "versionCode": 6,
-  "versionName": "6",
-  "url": "https://github.com/sandstormveg/tasks/releases/download/adventurer-app-6/Adventurer.apk",
-  "notes": "Home-screen widget: one thing to do, Not now to swap it, + Add for a new task. Long-press your home screen > Widgets > Adventurer."
+  "versionCode": 7,
+  "versionName": "7",
+  "url": "https://github.com/sandstormveg/tasks/releases/download/adventurer-app-7/Adventurer.apk",
+  "notes": "Widget fixes: your tasks load reliably, the buttons sit below the card, and the text shrinks to fit a small widget."
 }
