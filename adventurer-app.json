@@ -1,6 +1,6 @@
 {
-  "versionCode": 7,
-  "versionName": "7",
-  "url": "https://github.com/sandstormveg/tasks/releases/download/adventurer-app-7/Adventurer.apk",
-  "notes": "Widget fixes: your tasks load reliably, the buttons sit below the card, and the text shrinks to fit a small widget."
+  "versionCode": 8,
+  "versionName": "8",
+  "url": "https://github.com/sandstormveg/tasks/releases/download/adventurer-app-8/Adventurer.apk",
+  "notes": "Widget: tick the shown task off right from your home screen (with a few seconds to undo), and it now refreshes every 15 minutes."
 }
