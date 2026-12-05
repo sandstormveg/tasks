@@ -164,6 +164,8 @@ export async function mount(el, ctx, route, ui) {
   let inlineCreated = false;
   const inlineNotesEnabled = () => { try { return localStorage.getItem("research.board-inline-notes") === "true"; } catch { return false; } };
   const pinEls = new Map();
+  let strRaf = 0; // a string redraw waiting for the next frame (see queueStrings)
+  let strTemp = null;
 
   function load() {
     board = ctx.store.get(boardId) || board;
@@ -191,15 +193,44 @@ export async function mount(el, ctx, route, ui) {
   // ---- camera
   function loadCam() { try { return JSON.parse(localStorage.getItem(`cork.cam.${boardId}`) || "null"); } catch { return null; } }
   const saveCam = debounce(() => { try { localStorage.setItem(`cork.cam.${boardId}`, JSON.stringify(cam)); } catch { /* per-device convenience only */ } }, 400);
+  // Moving around has to stay cheap: input only records the camera, and one frame later the
+  // world's transform is written once (the GPU moves it without re-laying-out a pin). The work
+  // that depends on the zoom (the --z variable, which restyles every pin and label; level of
+  // detail; string labels) waits until the zoom has been still for a moment, so a pinch or a
+  // wheel spin is just transforms. Panning keeps the zoom, so it never triggers that work.
   let raf = 0;
+  let zDrawn = 0; // the zoom the zoom-dependent layout was last drawn at
+  let zSettle = 0;
+  const Z_SETTLE_MS = 90;
   function applyCam() {
-    world.style.transform = `translate(${cam.x}px, ${cam.y}px) scale(${cam.z})`;
-    world.style.setProperty("--z", cam.z);
-    if (!raf) raf = requestAnimationFrame(() => { raf = 0; updateLod(); });
+    if (!raf) raf = requestAnimationFrame(frame);
     saveCam();
   }
+  function frame() {
+    raf = 0;
+    world.style.transform = `translate3d(${cam.x}px, ${cam.y}px, 0) scale(${cam.z})`;
+    if (cam.z === zDrawn) { updateLod(); return; }
+    positionSelection();
+    clearTimeout(zSettle);
+    if (!zDrawn) settleZoom(); // first draw: no waiting
+    else zSettle = setTimeout(settleZoom, Z_SETTLE_MS);
+  }
+  function settleZoom() {
+    zDrawn = cam.z;
+    world.style.setProperty("--z", cam.z);
+    updateLod();
+  }
+  ui.cleanup(() => { cancelAnimationFrame(raf); clearTimeout(zSettle); });
+  // The viewport's box, read once and kept until it resizes: reading it inside a move handler
+  // would force the browser to lay out the page on every pointer event.
+  let vpBox = null;
+  const vpRect = () => (vpBox ||= vp.getBoundingClientRect());
+  const forgetBox = () => { vpBox = null; };
+  window.addEventListener("resize", forgetBox);
+  window.addEventListener("scroll", forgetBox, true);
+  ui.cleanup(() => { window.removeEventListener("resize", forgetBox); window.removeEventListener("scroll", forgetBox, true); });
   function fit(target = null, { pad = 60, animate = true, maxZ = 1.4 } = {}) {
-    const r = vp.getBoundingClientRect();
+    const r = vpRect();
     const b = target || boundsOf(parts.pins);
     const z = Math.max(MIN_Z, Math.min(maxZ, (r.width - pad * 2) / Math.max(b.w, 1), (r.height - pad * 2) / Math.max(b.h, 1)));
     const next = { z, x: r.width / 2 - (b.x + b.w / 2) * z, y: r.height / 2 - (b.y + b.h / 2) * z };
@@ -229,11 +260,11 @@ export async function mount(el, ctx, route, ui) {
     applyCam();
   }
   const toWorld = (cx, cy) => {
-    const r = vp.getBoundingClientRect();
+    const r = vpRect();
     return { x: (cx - r.left - cam.x) / cam.z, y: (cy - r.top - cam.y) / cam.z };
   };
   function viewCenter() {
-    const r = vp.getBoundingClientRect();
+    const r = vpRect();
     return toWorld(r.left + r.width / 2, r.top + r.height / 2);
   }
 
@@ -419,6 +450,7 @@ export async function mount(el, ctx, route, ui) {
   }
 
   function renderStrings(temp = null) {
+    if (strRaf) { cancelAnimationFrame(strRaf); strRaf = 0; } // this draw supersedes a queued one
     const look = lookNow();
     const all = [...parts.pins];
     const b = boundsOf(all.length ? all : [{ x: 0, y: 0, w: 1, h: 1 }]);
@@ -527,16 +559,20 @@ export async function mount(el, ctx, route, ui) {
       ${p.kind !== "card" && p.kind !== "source" ? html`<button class="btn small" data-sel="edit">${raw(icon("edit"))}Edit</button>` : ""}
       ${p.kind !== "frame" ? html`<button class="btn small ${connectFrom ? "primary" : ""}" data-sel="connect">〰 Connect</button>` : ""}
       <button class="btn icon small danger" data-sel="delete" aria-label="Remove from board">${raw(icon("trash"))}</button>`);
+    selBox = null;
     positionSelection();
   }
+  // The bar's size only changes when it's re-rendered, so it's measured then, not on every frame.
+  let selBox = null;
   function positionSelection() {
     const p = selected && pinById(selected);
     if (!p || selEl.hidden) return;
-    const r = vp.getBoundingClientRect();
+    const r = vpRect();
+    const b = (selBox ||= { w: selEl.offsetWidth, h: selEl.offsetHeight });
     const x = cam.x + (p.x + p.w / 2) * cam.z;
     const y = cam.y + p.y * cam.z;
-    selEl.style.left = `${Math.max(8, Math.min(r.width - selEl.offsetWidth - 8, x - selEl.offsetWidth / 2))}px`;
-    selEl.style.top = `${Math.max(8, y - selEl.offsetHeight - 14)}px`;
+    selEl.style.left = `${Math.max(8, Math.min(r.width - b.w - 8, x - b.w / 2))}px`;
+    selEl.style.top = `${Math.max(8, y - b.h - 14)}px`;
   }
   function liftFor(id) {
     const p = id && pinById(id);
@@ -658,6 +694,13 @@ export async function mount(el, ctx, route, ui) {
     gesture = { type: "pan", x0: e.clientX, y0: e.clientY, cam: { ...cam }, moved: false };
   });
 
+  // While dragging, the strings are redrawn at most once a frame, however fast the pointer reports.
+  function queueStrings(temp = null) {
+    strTemp = temp;
+    if (!strRaf) strRaf = requestAnimationFrame(() => { strRaf = 0; renderStrings(strTemp); positionSelection(); });
+  }
+  ui.cleanup(() => cancelAnimationFrame(strRaf));
+
   vp.addEventListener("pointermove", (e) => {
     if (!pointers.has(e.pointerId)) return;
     pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
@@ -667,7 +710,7 @@ export async function mount(el, ctx, route, ui) {
       const d = Math.hypot(p2.x - p1.x, p2.y - p1.y);
       const cx = (p1.x + p2.x) / 2;
       const cy = (p1.y + p2.y) / 2;
-      const r = vp.getBoundingClientRect();
+      const r = vpRect();
       const z = Math.max(MIN_Z, Math.min(MAX_Z, gesture.z * (d / gesture.d)));
       const k = z / gesture.cam.z;
       const ox = gesture.cx - r.left;
@@ -700,8 +743,7 @@ export async function mount(el, ctx, route, ui) {
       p.y = ny;
       for (const c of gesture.carry) { c.q.x = Math.round(c.x + dx / cam.z); c.q.y = Math.round(c.y + dy / cam.z); }
       for (const q of [p, ...gesture.carry.map((c) => c.q)]) { const n = pinEls.get(q.id); n.style.left = `${q.x}px`; n.style.top = `${q.y}px`; }
-      renderStrings();
-      positionSelection();
+      queueStrings();
     } else if (gesture.type === "resize") {
       const p = pinById(gesture.id);
       const [mw, mh] = MIN[p.kind] || MIN.note;
@@ -712,8 +754,7 @@ export async function mount(el, ctx, route, ui) {
       n.style.height = `${p.h}px`;
       sizeText(p, n);
       gesture.moved = true;
-      renderStrings();
-      positionSelection();
+      queueStrings();
     } else if (gesture.type === "frame-draw") {
       const r = drawRect(gesture, e);
       Object.assign(drawEl.style, { left: `${r.x}px`, top: `${r.y}px`, width: `${r.w}px`, height: `${r.h}px` });
@@ -724,11 +765,11 @@ export async function mount(el, ctx, route, ui) {
       if (!s || !pin) return;
       const off = offsetFromPoint(pin, toWorld(e.clientX, e.clientY));
       if (gesture.end === "from") s.from_offset = off; else s.to_offset = off;
-      renderStrings();
+      queueStrings();
     } else if (gesture.type === "string") {
       const a = pinById(gesture.from);
       const w = toWorld(e.clientX, e.clientY);
-      renderStrings({ ax: a.x + a.w / 2, ay: a.y + 10, bx: w.x, by: w.y });
+      queueStrings({ ax: a.x + a.w / 2, ay: a.y + 10, bx: w.x, by: w.y });
       const over = document.elementFromPoint(e.clientX, e.clientY)?.closest(".pin:not(.pin-frame)");
       for (const n of pinEls.values()) n.classList.toggle("target", n === over && over.dataset.id !== gesture.from);
     }
@@ -825,7 +866,7 @@ export async function mount(el, ctx, route, ui) {
     if (e.target.closest("[data-inline-editor]")) return;
     if (e.target.closest(".pin[data-lod='3'] .pin-page") && !e.ctrlKey && !e.metaKey) return; // scroll a card's page
     e.preventDefault();
-    const r = vp.getBoundingClientRect();
+    const r = vpRect();
     // Trackpad pinch and ctrl/cmd+wheel zoom; so does a mouse wheel (whole notches, no sideways motion). Two-finger scroll pans.
     const mouseWheel = e.deltaMode === 1 || (Math.abs(e.deltaX) < 1 && Math.abs(e.deltaY) >= 50 && Number.isInteger(e.deltaY));
     if (e.ctrlKey || e.metaKey || mouseWheel) zoomAt(e.clientX - r.left, e.clientY - r.top, Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.0018)));
@@ -835,7 +876,7 @@ export async function mount(el, ctx, route, ui) {
   vp.addEventListener("keydown", (e) => {
     if (e.target !== vp) return;
     const step = 60;
-    const r = vp.getBoundingClientRect();
+    const r = vpRect();
     if (e.key === "+" || e.key === "=") zoomAt(r.width / 2, r.height / 2, 1.25);
     else if (e.key === "-") zoomAt(r.width / 2, r.height / 2, 0.8);
     else if (e.key === "ArrowLeft") { cam.x += step; applyCam(); }
@@ -881,7 +922,7 @@ export async function mount(el, ctx, route, ui) {
     const p = pinById(id);
     if (!p) return;
     // Zoom so the pin fills the view: a card becomes its page.
-    const r = vp.getBoundingClientRect();
+    const r = vpRect();
     const room = { w: r.width - 24, h: r.height - 90 }; // leave the toolbar clear
     const target = p.kind === "card" ? Math.min(Math.min(room.w, 640) / p.w, room.h / p.h) : Math.min(2.2, (r.width * 0.7) / p.w, room.h / p.h);
     const z = Math.max(MIN_Z, Math.min(MAX_Z, target));
@@ -1403,7 +1444,7 @@ export async function mount(el, ctx, route, ui) {
     renderAll();
     renderStyle();
   });
-  const ro = new ResizeObserver(() => positionSelection());
+  const ro = new ResizeObserver(() => { vpBox = null; positionSelection(); }); // a resized viewport also forgets its cached box
   ro.observe(vp);
   ui.cleanup(() => { ro.disconnect(); cancelAnimationFrame(anim); cancelAnimationFrame(raf); cancelAnimationFrame(settle); });
 
