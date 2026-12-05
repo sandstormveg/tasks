@@ -32,6 +32,7 @@ export const DEFAULTS = {
   voicePack: "cori",
   chattiness: "normal",
   voice: false,
+  muteAll: false,
   voiceName: "",
   voiceVolume: 1,
   voiceRate: 1,

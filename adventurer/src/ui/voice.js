@@ -145,7 +145,7 @@ function stretch(buf, f) {
  * pack ("joy:cori") plays the pre-rendered clips when every sentence has one; Joy's comes from s.voicePack.
  */
 export function speak(text, s = {}) {
-  if (!text) return;
+  if (!text || s.muteAll) return; // Settings › Mute all characters
   hush();
   who = s.who || "";
   const pack = s.pack ?? (s.voicePack ? `joy:${s.voicePack}` : "");

@@ -31,7 +31,8 @@
 }
 :root[data-guild-hall] .hud { border-color: rgba(224, 160, 64, 0.35); box-shadow: inset 0 0 40px rgba(224, 160, 64, 0.08); }
 :root[data-guild-hall] h1, :root[data-guild-hall] h2, :root[data-guild-hall] .view-title,
-:root[data-guild-hall] legend, :root[data-guild-hall] .quest-title { font-family: "IM Fell English SC", Georgia, serif; letter-spacing: 0.02em; }
+:root[data-guild-hall] legend, :root[data-guild-hall] .settings-section > summary,
+:root[data-guild-hall] .settings-sub, :root[data-guild-hall] .quest-title { font-family: "IM Fell English SC", Georgia, serif; letter-spacing: 0.02em; }
 :root[data-guild-hall] .view-title { color: var(--brass); text-shadow: 0 1px 0 #1a120c, 0 0 1px #1a120c; }
 /* The quest's origin/giver line, hand-written. */
 :root[data-guild-hall] .quest .tag { font-family: "Caveat", cursive; font-size: 1rem; text-transform: none; letter-spacing: 0; }
