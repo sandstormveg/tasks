@@ -1,5 +1,5 @@
 {
- "version": "e6d885c8eb88",
+ "version": "f09770a4fc0f",
  "files": [
   "./",
   "data-template/.claude/skills/journal-steward/SKILL.md",
@@ -53,6 +53,7 @@
   "src/core/dates.js",
   "src/core/deposit-sort.js",
   "src/core/deposit.js",
+  "src/core/develop.js",
   "src/core/exif.js",
   "src/core/experiments.js",
   "src/core/fidelity.js",
@@ -105,6 +106,7 @@
   "src/research/video-summaries.js",
   "src/research/views/board.js",
   "src/research/views/boards.js",
+  "src/research/views/develop.js",
   "src/research/views/experiment.js",
   "src/research/views/experiments.js",
   "src/research/views/list.js",

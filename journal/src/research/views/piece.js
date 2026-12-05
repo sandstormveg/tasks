@@ -24,7 +24,7 @@ export async function mount(el, ctx, route, ui) {
   }
   ui.setTitle(PIECE_STATUSES[p.status] || "Writing", { back: "#/writing" });
   ui.wide(true);
-  ui.setActions(html`<button class="btn small primary" data-act="board">${raw(icon("map"))}Corkboard</button>`);
+  ui.setActions(html`<a class="btn small" href="#/piece/${id}/develop" title="Claude asks; your answers become the draft">${raw(icon("chat"))}Develop</a><button class="btn small primary" data-act="board">${raw(icon("map"))}Corkboard</button>`);
 
   // A piece copied from a journal entry links back to it (the journal beside Research, or ../journal/ in a host).
   const journalHref = (id) => `${(ctx.host?.apps || []).find((x) => x.key === "journal")?.href || "index.html"}#/entry/${encodeURIComponent(id)}`;

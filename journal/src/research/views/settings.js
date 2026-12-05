@@ -10,6 +10,7 @@ import { cleanFolder } from "../../data/folder-remote.js";
 import { companionSettingsBlock, wireCompanionSettings, muteBlock } from "../../ui/companion.js";
 import { stringsBlock, wireStringsBlock } from "../string-settings.js";
 import { settingsPage, foldMemory, showFold, info, toggle, subhead } from "../../ui/settings-kit.js";
+import { MODELS } from "../../ai/assistant.js";
 
 // Same steps as the Journal's Settings › Appearance › Text size.
 const TEXT_SIZES = [[0.9, "Smaller"], [1, "Default"], [1.1, "Larger"], [1.22, "Largest"]];
@@ -69,6 +70,11 @@ export async function mount(el, ctx, route, ui) {
             <label class="field grow"><span>Branch</span><input class="input" data-atlas-set="branch" value="${atlas.branch}" autocomplete="off" autocapitalize="off"></label></div>
         </div></details>
       </div>
+      ${subhead("Claude", "Optional. With your own Anthropic key, Develop by talking (on any piece) asks about your writing and arranges your answers into a draft, and Videos can summarise a transcript. What it reads is under Privacy.")}
+      <div class="card flat">
+        <label class="field"><span>Anthropic API key ${info("From console.anthropic.com → API keys. Stored only on this device (Research keeps its own; the Journal's key isn't shared). Requests go straight from this browser to Anthropic, and you pay for your own usage.")}</span><input class="input" type="password" data-ai-key value="${sec.anthropicKey || ""}" placeholder="sk-ant-…" autocomplete="off"></label>
+        <label class="field"><span>Model</span><select class="select" data-ai-model>${Object.entries(MODELS).map(([k, m]) => html`<option value="${k}" ${s.ai?.model === k ? "selected" : ""}>${m.label} — ${m.note}</option>`)}</select></label>
+      </div>
       ${subhead("Infodex")}
       <div class="card flat">
         <label class="field"><span>Your Infodex's address ${info("For “Infodex” links on card pages. Cards are made the Infodex's way from Wikidata. To bring your own Dex cards (with their finish, Insight and questions), export them in the Infodex and choose the file under Card on any board.")}</span><input class="input" data-set-plain="infodexUrl" value="${s.infodexUrl || ""}" placeholder="https://…" inputmode="url" autocomplete="off" autocapitalize="off"></label>
@@ -98,6 +104,8 @@ export async function mount(el, ctx, route, ui) {
       <div class="card flat small leaves">
         <div>• <b>Your library, boards and writing</b>, to ${conf ? html`<b>${where}</b> on GitHub (private)` : "nowhere yet: sync isn't set up, so they stay on this device"}.</div>
         <div>• <b>Claude can read them there</b>: a Claude session with that repository can read your library to answer questions and add sources. Its <code>CLAUDE.md</code> tells it to cite your sources, keep its reading apart from your notes, and never write your words — why, expectations, surprises, notes, quotes, drafts and syntheses are yours alone. On corkboards it may pin notes and tie red string, marked as its own; only you synthesise a connection.</div>
+        <div>• <b>What you send to Claude in Develop by talking</b>, to Anthropic with your key${sec.anthropicKey ? "" : html` <span class="faint">(no key yet, so nothing)</span>`}: that piece's title and draft, the titles of its linked sources and why you saved them, an open question you pick up, and your answers. Only your answers become the draft; Claude's questions stay its own.</div>
+        <div>• <b>Your voice, when you speak an answer</b>, to the browser's dictation service (Google in Chrome, Apple in Safari); only the text is kept.</div>
         <div>• <b>A pinned link's address</b>, to that link's own site, when Claude's research tool fetches its preview (one plain request: no board text). Private and local addresses are never fetched.</div>
         <div>• <b>Nothing to the Atlas</b>: Research only reads its index, with your token.</div>
         <div>• Nothing else: no analytics, no telemetry.</div>
@@ -144,6 +152,8 @@ export async function mount(el, ctx, route, ui) {
   on(el, "change", "[data-inline-notes]", (e, f) => { try { localStorage.setItem("research.board-inline-notes", String(f.checked)); } catch {} });
   on(el, "click", "[data-text-scale]", async (e, b) => { await ctx.saveSettings({ textScale: Number(b.dataset.textScale) }); render(); });
   on(el, "change", "[data-secret]", async (e, f) => { await ctx.saveSecrets({ githubToken: f.value.trim(), ignoreHostToken: false }); toast("Saved"); render(); ctx.sync.syncNow(); });
+  on(el, "change", "[data-ai-key]", async (e, f) => { await ctx.saveSecrets({ anthropicKey: f.value.trim() }); toast(f.value.trim() ? "Key saved on this device" : "Key removed"); render(); });
+  on(el, "change", "[data-ai-model]", async (e, f) => { await ctx.saveSettings({ ai: { model: f.value } }); toast("Saved"); });
   on(el, "click", "[data-act=atlas-refresh]", () => checkAtlas(true));
   on(el, "change", "[data-atlas-set]", async (e, f) => { await ctx.saveSettings({ atlas: { ...atlasConfig(ctx), [f.dataset.atlasSet]: f.value.trim() } }); await ctx.store.deleteKv("atlas-index"); toast("Saved"); checkAtlas(true); });
   on(el, "change", "[data-set-plain]", async (e, f) => { await ctx.saveSettings({ [f.dataset.setPlain]: f.value.trim() }); toast("Saved"); });
