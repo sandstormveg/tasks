@@ -23,6 +23,7 @@ const ROUTES = [
   [/^search$/, "search", "search"],
   [/^writing$/, "writing", "writing"],
   [/^piece\/([^/]+)$/, "piece", "writing"],
+  [/^piece\/([^/]+)\/develop$/, "develop", "writing"],
   [/^boards$/, "boards", "boards"],
   [/^videos$/, "videos", "videos"],
   [/^experiments$/, "experiments", "experiments"],

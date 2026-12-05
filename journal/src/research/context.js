@@ -21,6 +21,8 @@ export const DEFAULT_SETTINGS = {
   autoSync: true,
   // Your Infodex (the Atlas site), for "open in Infodex" on card pages; set in Settings.
   infodexUrl: "",
+  // Claude, with your own key (Settings › Account & sync): Develop by talking, and video summaries.
+  ai: { model: "claude-opus-5-5" },
 };
 
 function guessDeviceName() {

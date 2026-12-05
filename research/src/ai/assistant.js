@@ -7,12 +7,14 @@
 //   cleanupTranscript   tidy speech without changing meaning (checked after)
 //   chat                the reflective companion in "Talk it through"
 //   draftEntry          turn your side of a conversation into an entry draft
+//   interview           the questions in Research's "Develop by talking"
+//   draftPiece          arrange your side of that conversation into a draft, plus what's still open
 //   readDocument        a clearly-labelled reading of an imported document
 //   proposeUpdates      meta-record proposals (evidence-checked after)
 //
 // Every call goes through the privacy gate first (src/core/context.js).
 
-import { CLEANUP_SYSTEM, COMPANION_SYSTEM, DRAFT_SYSTEM, DOCUMENT_SYSTEM, STEWARD_SYSTEM, VIDEO_CHAT_SYSTEM, videoSummaryPrompt } from "./prompts.js";
+import { CLEANUP_SYSTEM, COMPANION_SYSTEM, DRAFT_SYSTEM, INTERVIEW_SYSTEM, WRITING_DRAFT_SYSTEM, DOCUMENT_SYSTEM, STEWARD_SYSTEM, VIDEO_CHAT_SYSTEM, videoSummaryPrompt } from "./prompts.js";
 import { SECTION_IDS, QUESTION_KINDS } from "../core/model.js";
 import { buildVideoContext } from "../core/context.js";
 
@@ -105,6 +107,35 @@ export async function createAssistant(ctx) {
         checkStop(msg);
         return textOf(msg).trim();
       } catch (err) { throw explain(err); }
+    },
+
+    /** Stream the interviewer's next question. context: developContext(...).text (already gated). */
+    async interview(messages, { context = "", onText } = {}) {
+      try {
+        const system = context ? `${INTERVIEW_SYSTEM}\n\nWhat they chose to share about the piece:\n${context}` : INTERVIEW_SYSTEM;
+        const stream = client.beta.messages.stream({
+          model, max_tokens: 4000, system, messages,
+          output_config: { effort: "low" },
+          ...fallback,
+        });
+        if (onText) stream.on("text", (_delta, snapshot) => onText(snapshot));
+        const msg = await stream.finalMessage();
+        checkStop(msg);
+        return textOf(msg).trim();
+      } catch (err) { throw explain(err); }
+    },
+
+    async draftPiece(turns, { title = "" } = {}) {
+      const transcript = turns.map((t) => `<${t.role === "self" ? "user" : "interviewer"}>${t.text}</${t.role === "self" ? "user" : "interviewer"}>`).join("\n");
+      const { data, model: used } = await json(WRITING_DRAFT_SYSTEM, `${title ? `The piece: "${title}"\n\n` : ""}Conversation:\n${transcript}\n\nArrange the draft.`, {
+        type: "object", additionalProperties: false, required: ["draft", "open_questions", "needs_source"],
+        properties: {
+          draft: { type: "string", description: "Markdown, the user's words only" },
+          open_questions: { type: "array", items: { type: "string" } },
+          needs_source: { type: "array", items: { type: "string" }, description: "The user's claims, quoted exactly" },
+        },
+      }, { effort: "medium", maxTokens: 16000 });
+      return { ...data, model: used };
     },
 
     async summarizeVideo(source, options = {}) {
