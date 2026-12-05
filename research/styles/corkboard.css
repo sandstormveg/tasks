@@ -401,6 +401,7 @@ body.board-mode .content { max-width: none; padding: 0; }
 .bt-preview .bt-red-line { stroke: #c62828; stroke-width: 1.2; }
 .bt-preview .bt-thread { stroke: #2a2620; stroke-width: 1.2; }
 .board-tile-cork .bt-primer { margin-left: auto; align-self: flex-start; border: 0; cursor: pointer; font: 700 0.75rem var(--font-ui); padding: 3px 8px; border-radius: 999px; background: rgba(255, 253, 246, 0.82); color: #2a2620; box-shadow: 0 2px 4px rgba(0, 0, 0, 0.25); }
+.board-tile-cork .bt-game { margin-left: auto; align-self: flex-start; font: 700 0.75rem var(--font-ui); }
 .board-tile-cork .bt-primer.on { background: #2a2620; color: #fffdf6; }
 .board-grid.no-preview .board-tile-cork { height: auto; background: none; padding: 10px 12px 0; }
 .board-grid.no-preview .board-tile-cork > span { box-shadow: none; border: 1px solid var(--line); }
