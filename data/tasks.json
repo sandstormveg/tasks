@@ -324,6 +324,14 @@
         }
       ],
       "questNominated": true
+    },
+    {
+      "id": "get-a-usb-extender-cord-hacc",
+      "title": "Get a USB extender cord",
+      "category": "R&D",
+      "created": "2026-12-05",
+      "notes": "",
+      "parentId": "print-wavelength-board-game-mwrrvrxt"
     }
   ]
 }
