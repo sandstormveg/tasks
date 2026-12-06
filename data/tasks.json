@@ -291,7 +291,8 @@
       "category": "Life Admin",
       "created": "2026-11-23",
       "notes": "",
-      "assist": false
+      "assist": false,
+      "nudge": true
     },
     {
       "id": "buy-more-coffee-zfq5",
