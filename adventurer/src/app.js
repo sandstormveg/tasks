@@ -100,7 +100,7 @@ export function createContext(host) {
       try {
         const s = ctx.settings();
         await sync(store, { token, owner: s.owner, repo: s.repo, publicRepo: s.publicRepo, folder: s.folder, device: deviceName() });
-        await setNoticesAuth(token, s.owner, s.repo, { journalNudge: s.journalNudge !== false });
+        await setNoticesAuth(token, s.owner, s.repo, { journalNudge: s.journalNudge !== false, publicRepo: s.publicRepo });
         ctx.notifyNewNotices();
         ctx.checkBrassReminder();
         synced = true;

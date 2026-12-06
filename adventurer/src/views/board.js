@@ -129,7 +129,17 @@ export async function mount(el, ctx, route, ui) {
     }
   };
   draw();
-  ui.onStore((c) => { if (["quest", "sync", "sync-end", "settings", "stats", "showcase"].includes(c.op)) draw(); });
+  // Deep link #/board/<quest-id>: opens that quest (Joy on the desktop sends Silica here to hand one in).
+  let wanted = route?.params?.[0] ? decodeURIComponent(route.params[0]) : null;
+  const openWanted = () => {
+    const q = wanted && ctx.quests().find((x) => x.id === wanted);
+    if (q) { wanted = null; openQuest(ctx, q); }
+  };
+  openWanted();
+  ui.onStore((c) => {
+    if (["quest", "sync", "sync-end", "settings", "stats", "showcase"].includes(c.op)) draw();
+    if (c.op === "sync-end") openWanted();
+  });
 
   el.addEventListener("click", async (e) => {
     // Tap Joy's box: she says what's on it (her voice, or the device's if that's allowed).

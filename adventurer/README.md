@@ -1,5 +1,5 @@
 # Adventurer (installed copy)
 
 The ⚔ Guild tab. **Don't edit these files** — they're generated from `sandstormveg/Adventurer` by
-`tools/install-into.mjs` and replaced on every update. Source: `sandstormveg/Adventurer@429a1bda45b0`.
+`tools/install-into.mjs` and replaced on every update. Source: `sandstormveg/Adventurer@f35d7e761b80`.
 Quest data never lives here: it's in `quests/` of the private tasks-data repo.
