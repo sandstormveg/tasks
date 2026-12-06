@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Living Journal steward tool — bundled from sandstormveg/Journal_system (tools/journal.mjs). inputs:96c18b446c2773c8
+// Living Journal steward tool — bundled from sandstormveg/Journal_system (tools/journal.mjs). inputs:152487da1e11c7e0
 // Do not edit here; rebuild with `npm run bundle-cli` in the app repository.
 
 // tools/journal.mjs
@@ -1054,6 +1054,8 @@ var FIELD_ORDER = {
     "source",
     "links",
     "primer",
+    "shelf",
+    "starred_from",
     "imported",
     "sealed",
     "deleted"
@@ -1556,7 +1558,9 @@ var ENTRY_KINDS = {
   photo: "Photos",
   conversation: "Conversation",
   document: "Document",
-  import: "Imported"
+  import: "Imported",
+  list: "List",
+  passage: "Starred passage"
 };
 var PRIVACY_LEVELS = {
   normal: { label: "Normal", hint: "Synced and searchable. AI reads it only when you ask for AI help." },

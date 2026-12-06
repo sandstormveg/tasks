@@ -59,6 +59,15 @@ are one line per item; open a single board or piece only when it's relevant.
   - Your pins and strings are marked as Claude's (`author: claude`) and shown that way in the app.
   - **Never synthesise a string.** Synthesis is their act: their words for how two things connect. The tool
     has no command for it, on purpose. Suggest a synthesis in chat if useful.
+- **The game board** (`game: true`, e.g. "Another World: from the world"): the game's own noticeboard,
+  where the game's people, its director and the owner's other agents post new quests, fixes and what
+  NPCs noticed. It's the one board where agents keep pins, not just add them:
+  - `pin <board> --title "…" --text "…" --author "<who>"` posts under that name (`--author` works only here);
+    `pin-edit <pin> [--title …] [--text …]` and `unpin <pin>` change or remove a pin **an agent made**.
+  - The owner's own pins (`author: self`) are never edited or removed, here or anywhere. On every other
+    board the usual rule holds: add pins and red string, never edit or remove.
+  - `new-board "<title>" --game` makes one; it's hidden in Boards unless Settings › Corkboard › "Show the
+    game board" is on.
 - **Videos** — a job may fill in what a video lacks (`list --kind video --json` marks each with
   `hasTranscript` and `hasAiSummary`):
   - `transcript <id> --file <path> [--source youtube-captions]` saves captions as the transcript. If one is

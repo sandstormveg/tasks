@@ -16,7 +16,7 @@ const FM = "---";
 // by a steward session, or by a future version) are kept, after these.
 const FIELD_ORDER = {
   entry: ["id", "type", "kind", "day", "created", "updated", "tz", "title", "author", "privacy", "tags", "category",
-    "question", "prompt", "media", "transcript", "conversation", "document", "source", "links", "primer", "imported", "sealed", "deleted"],
+    "question", "prompt", "media", "transcript", "conversation", "document", "source", "links", "primer", "shelf", "starred_from", "imported", "sealed", "deleted"],
   day: ["id", "type", "date", "rating", "rating_scale", "best", "hardest", "emotions", "updated", "source", "imported"],
   event: ["id", "type", "day", "title", "start", "end", "all_day", "location", "calendar", "source", "updated"],
   claim: ["id", "type", "section", "statement", "status", "origin", "confidence", "evidence", "alternatives",

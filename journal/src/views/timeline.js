@@ -1,6 +1,7 @@
 // Timeline: browse days, months, chapters (trips, life periods) — as a list,
 // or as a calendar where days with photos show one.
 
+import { onShelf } from "../core/shelf.js";
 import { html, raw, on, sheet, toast, confirmSheet } from "../ui/dom.js";
 import { icon } from "../ui/icons.js";
 import { ratingDot } from "../ui/components.js";
@@ -13,7 +14,7 @@ const PAGE_MONTHS = 6;
 function buildDays(ctx, chapter) {
   const map = new Map();
   const get = (d) => { if (!map.has(d)) map.set(d, { date: d, entries: [], events: [], day: null }); return map.get(d); };
-  for (const e of ctx.store.all("entry")) get(e.day).entries.push(e);
+  for (const e of ctx.store.all("entry")) if (!onShelf(e)) get(e.day).entries.push(e); // Library items aren't days
   for (const ev of ctx.store.all("event")) get(ev.day).events.push(ev);
   for (const d of ctx.store.all("day")) {
     if (d.rating != null || d.best || d.hardest || (d.emotions || []).length || d.body) get(d.date).day = d;

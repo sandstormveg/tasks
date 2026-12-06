@@ -19,6 +19,8 @@ export const ENTRY_KINDS = {
   conversation: "Conversation",
   document: "Document",
   import: "Imported",
+  list: "List",
+  passage: "Starred passage",
 };
 
 // normal: synced, searchable, AI may read it when you ask for AI help.

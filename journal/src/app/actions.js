@@ -183,6 +183,7 @@ export async function saveDraftAsEntry(ctx, draft) {
     title: draft.title || undefined,
     prompt: draft.questionText && !draft.questionId ? draft.questionText : undefined,
     source: { system: "living-journal", device: ctx.deviceName() },
+    shelf: draft.shelf === "library" ? "library" : undefined,
   }, { tz: ctx.tz() });
   const saved = await ctx.store.put(entry);
   if (draft.questionId) await markQuestionAnswered(ctx, draft.questionId, saved.id);

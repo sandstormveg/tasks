@@ -15,6 +15,8 @@ import { whyNotToResearch } from "../core/writing.js";
 import { togglePrimer, whyNotPrimer } from "../core/primer.js";
 import { appHref, copyToResearch } from "../app/to-research.js";
 import { mdHead, mdPreview, writingBox } from "../ui/writing.js";
+import { SHELF, onShelf, passageBody, listItems, toggleItem, addItem } from "../core/shelf.js";
+import { makeEntry } from "../core/model.js";
 
 export async function mount(el, ctx, route, ui) {
   // Research, on the same site: research.html beside the journal, or ../research/ in a host.
@@ -91,6 +93,13 @@ export async function mount(el, ctx, route, ui) {
     box._revs = revs;
   }
 
+  // A list: tick-boxes you can tap, plus a box to add one more.
+  function listHtml(e) {
+    const items = listItems(e.body);
+    return html`<div class="shelf-list">${items.length ? items.map((it) => html`<button type="button" class="shelf-item${it.done ? " done" : ""}" data-act="tick" data-line="${it.line}" aria-pressed="${it.done}"><span class="box">${it.done ? "✓" : ""}</span><span>${it.text}</span></button>`) : html`<p class="faint">Nothing on this list yet.</p>`}
+      <form class="row" data-add-item style="margin-top:8px"><input class="input" name="item" placeholder="Add to the list" autocomplete="off"><button class="btn small" type="submit">Add</button></form></div>`;
+  }
+
   function viewHtml(e) {
     const kind = e.kind || "text";
     const shown = (m) => !String(e.body || "").includes(`media:${m.id}`) && m.role !== "original";
@@ -113,7 +122,8 @@ export async function mount(el, ctx, route, ui) {
       ${t && t.status !== "approved" ? html`<div class="notice warn" style="margin-bottom:14px">${raw(icon("mic"))}<div class="grow">${t.status === "pending" ? "This voice note hasn't been transcribed yet." : "The transcript is waiting for your review."}</div>
         ${t.status === "pending" ? html`<button class="btn small" data-act="transcribe">Transcribe</button>` : html`<button class="btn small primary" data-act="review">Review</button>`}</div>` : ""}
       ${kind === "document" ? html`<div class="section-title">Your thoughts ${raw(authorBadge("self"))}</div>` : ""}
-      ${e.body ? html`<div class="prose">${raw(renderMarkdown(e.body))}</div>` : kind === "document" ? html`<p class="faint">You haven't written anything about this yet. <button class="btn small" data-act="edit">Add your thoughts</button></p>` : photos.length ? "" : html`<p class="faint">(no text)</p>`}
+      ${e.starred_from?.entry ? html`<p class="small muted" style="margin:0 0 8px">★ Starred from <a href="#/entry/${e.starred_from.entry}">${formatDay(e.starred_from.day || e.day, { weekday: "short", day: "numeric", month: "short", year: "numeric" })}</a></p>` : ""}
+      ${kind === "list" ? listHtml(e) : e.body ? html`<div class="prose">${raw(renderMarkdown(e.body))}</div>` : kind === "document" ? html`<p class="faint">You haven't written anything about this yet. <button class="btn small" data-act="edit">Add your thoughts</button></p>` : photos.length ? "" : html`<p class="faint">(no text)</p>`}
       ${photos.length ? html`<div class="gallery">${photos.map((m) => html`<figure><div class="ph" data-act="lightbox" data-mid="${m.id}"><img alt="${m.caption || ""}" data-media="${m.thumb || m.path}" data-fallback="${m.path}"></div>${m.caption ? html`<figcaption>${m.caption}</figcaption>` : ""}</figure>`)}</div>` : ""}
       ${files.length ? html`<div class="btn-row" style="margin:12px 0">${files.map((m) => html`<button class="btn small" data-act="open-file" data-path="${m.path}">${raw(icon("file"))}${m.original_name || "File"} <span class="faint">${bytes(m.bytes)}</span></button>`)}</div>` : ""}
       <div data-audio style="margin:12px 0"></div>
@@ -123,6 +133,7 @@ export async function mount(el, ctx, route, ui) {
 
       <div class="btn-row" style="margin:18px 0 6px">
         <button class="btn small" data-act="listen">${raw(icon("speaker"))}Listen</button>
+        ${kind !== "passage" && kind !== "list" && e.body ? html`<button class="btn small" data-act="star" title="Select some words first, or pick them in the next step">★ Star a passage</button>` : ""}
         <button class="btn small" data-act="ask">${raw(icon("question"))}Save a question</button>
         <button class="btn small" data-act="add-photos">${raw(icon("camera"))}Add photos</button>
         ${ctx.ai.configured() && aiReadable(e) ? html`<a class="btn small" href="#/talk?entry=${e.id}">${raw(icon("chat"))}Talk about this</a>` : ""}
@@ -198,6 +209,21 @@ export async function mount(el, ctx, route, ui) {
   ui.onStore((c) => { if (!editing && (c.ids?.includes(id) || c.op === "synced" || c.op === "unlock" || c.op === "lock")) render(); });
 
   on(el, "click", "[data-act]", (ev, btn) => handle(ev, btn));
+  // ★ Star: the words you selected are read as the button is pressed, before the tap clears the selection.
+  let picked = "";
+  on(el, "pointerdown", '[data-act="star"]', () => {
+    const sel = window.getSelection?.();
+    const prose = el.querySelector(".prose");
+    picked = sel && !sel.isCollapsed && prose && prose.contains(sel.anchorNode) ? sel.toString().trim() : "";
+  });
+  on(el, "submit", "[data-add-item]", async (ev, form) => {
+    ev.preventDefault();
+    const e = ctx.store.get(id);
+    const text = form.item.value.trim();
+    if (!e || !text) return;
+    await updateEntry(ctx, e, { body: addItem(e.body, text) }).catch(errorToast);
+    el.querySelector("[data-add-item] input")?.focus();
+  });
   // A picture pasted while editing is added to the entry's photos, as if picked with Add photos;
   // what you've typed and not yet saved is kept. Words pasted with it still go in as text.
   on(el, "paste", ".entry-write", (ev) => { // (the box, not the textarea: the editor drawn over it gets the paste)
@@ -235,6 +261,17 @@ export async function mount(el, ctx, route, ui) {
     if (!e) return;
     try {
       if (act === "edit") { editing = true; return render(); }
+      if (act === "tick") return await updateEntry(ctx, e, { body: toggleItem(e.body, Number(btn.dataset.line)) });
+      if (act === "star") {
+        // Picked words go straight in; otherwise trim the entry down to the part worth keeping.
+        const words = picked || await promptSheet({ title: "Star a passage", label: "The words to keep (trim to the part that matters)", value: e.body, multiline: true, confirm: "★ Star", hint: "Tip: select words in the entry first and they'll be starred straight away." });
+        picked = "";
+        if (!words || !words.trim()) return;
+        const star = makeEntry({ kind: "passage", shelf: SHELF, day: e.day, body: passageBody(words), privacy: e.privacy || "normal",
+          title: e.title || undefined, starred_from: { entry: e.id, day: e.day }, source: { system: "living-journal", device: ctx.deviceName() } }, { tz: ctx.tz() });
+        await ctx.store.put(star);
+        return toast("★ Starred in your Library", { action: "Open", onAction: () => ctx.navigate(`#/entry/${star.id}`) });
+      }
       if (act === "cancel-edit") { editing = false; return render(); }
       if (act === "save-edit") {
         const media = (e.media || []).map((m) => {
@@ -336,6 +373,7 @@ export async function mount(el, ctx, route, ui) {
       body: html`<div class="stack-sm">
         <button class="day-field" data-m="privacy"><span class="k">Privacy</span><span class="v small" style="font-family:var(--font-ui)">${PRIVACY_LEVELS[e.privacy || "normal"].label} — change who (and what) can read this</span></button>
         <button class="day-field" data-m="primer"><span class="k">Primer${e.primer?.on ? " · on" : ""}</span><span class="v small" style="font-family:var(--font-ui)">${e.primer?.on ? "Another World may draw on this note's themes. Tap to turn off" : "Off — let Another World draw on this note's abstract themes, never its words"}</span></button>
+        <button class="day-field" data-m="shelf"><span class="k">${onShelf(e) ? "Back to the journal" : "To your Library"}</span><span class="v small" style="font-family:var(--font-ui)">${onShelf(e) ? `File it under ${formatDay(e.day, { day: "numeric", month: "short" })} again` : "Keep it in Library instead of this day's journal"}</span></button>
         <button class="day-field" data-m="day"><span class="k">Move</span><span class="v small" style="font-family:var(--font-ui)">File under a different day</span></button>
         <button class="day-field" data-m="task"><span class="k">To tasks</span><span class="v small" style="font-family:var(--font-ui)">Create a task from this (you choose the words)</span></button>
         <button class="day-field" data-m="research"><span class="k">To Research</span><span class="v small" style="font-family:var(--font-ui)">Copy to Research › Writing — a new piece that starts as this entry's words</span></button>
@@ -376,6 +414,10 @@ export async function mount(el, ctx, route, ui) {
       if (!ok) return;
       await ctx.store.put({ ...e, primer: togglePrimer(e, true, ctx.now()) });
       return toast("Primer on");
+    }
+    if (choice === "shelf") {
+      await ctx.store.put({ ...e, shelf: onShelf(e) ? undefined : SHELF, updated: ctx.now() });
+      toast(onShelf(e) ? `Back in ${formatDay(e.day, { day: "numeric", month: "short" })}'s journal` : "Moved to your Library");
     }
     if (choice === "day") {
       const v = await promptSheet({ title: "Move to another day", label: "Date", type: "date", value: e.day, confirm: "Move" });

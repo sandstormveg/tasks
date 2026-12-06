@@ -1,9 +1,9 @@
 #!/usr/bin/env node
-// Research tool — bundled from sandstormveg/Journal_system (tools/research.mjs). inputs:0d45037225390aff
+// Research tool — bundled from sandstormveg/Journal_system (tools/research.mjs). inputs:41389119b112a7c9
 // Do not edit here; rebuild with `npm run bundle-cli` in the app repository.
 
 // tools/research.mjs
-import { readdirSync, readFileSync, statSync, writeFileSync, mkdirSync, existsSync } from "node:fs";
+import { readdirSync, readFileSync, statSync, writeFileSync, mkdirSync, existsSync, unlinkSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -1054,6 +1054,8 @@ var FIELD_ORDER = {
     "source",
     "links",
     "primer",
+    "shelf",
+    "starred_from",
     "imported",
     "sealed",
     "deleted"
@@ -1596,7 +1598,9 @@ var ENTRY_KINDS = {
   photo: "Photos",
   conversation: "Conversation",
   document: "Document",
-  import: "Imported"
+  import: "Imported",
+  list: "List",
+  passage: "Starred passage"
 };
 var PRIVACY_LEVELS = {
   normal: { label: "Normal", hint: "Synced and searchable. AI reads it only when you ask for AI help." },
@@ -1962,6 +1966,8 @@ function makeBoard(fields = {}, { now, author = "self" } = {}) {
     piece: fields.piece || void 0,
     experiment: fields.experiment || void 0,
     tags: fields.tags?.length ? fields.tags : void 0,
+    // The game's own board ("from the world"): hidden from Boards unless Settings shows it; agents may keep its pins.
+    game: fields.game === true ? true : void 0,
     author,
     created: now,
     updated: now,
@@ -3090,7 +3096,7 @@ ${rel2}`);
       const boards = byType("board").sort((x, y2) => String(y2.updated || "").localeCompare(String(x.updated || "")));
       const out = boards.map((b2) => ({ ...b2, summary: boardSummary(boardParts(records, b2.id)) }));
       if (a.json) return json(out);
-      print(out.length ? out.map((b2) => `${b2.title} \u2014 ${b2.summary.pins} pins \xB7 ${b2.summary.red} red \xB7 ${b2.summary.synthesised} synthesised${b2.piece ? ` \xB7 for \u201C${findPiece(b2.piece)?.title || b2.piece}\u201D` : ""}${by(b2)}  (${b2.id})`).join("\n") : "No boards yet.");
+      print(out.length ? out.map((b2) => `${b2.game ? "\u{1F3AE} " : ""}${b2.title} \u2014 ${b2.summary.pins} pins \xB7 ${b2.summary.red} red \xB7 ${b2.summary.synthesised} synthesised${b2.piece ? ` \xB7 for \u201C${findPiece(b2.piece)?.title || b2.piece}\u201D` : ""}${by(b2)}  (${b2.id})`).join("\n") : "No boards yet.");
       return out;
     }
     case "board":
@@ -3143,7 +3149,7 @@ ${rel2}`);
     case "new-board": {
       const title = rest.join(" ").trim();
       if (!title) {
-        print("Usage: new-board <title> [--about \u2026] [--piece w-\u2026] [--source s-\u2026]");
+        print("Usage: new-board <title> [--about \u2026] [--piece w-\u2026] [--source s-\u2026] [--game]");
         return null;
       }
       const piece = str(a.piece) ? findPiece(a.piece) : null;
@@ -3166,7 +3172,7 @@ ${rel2}`);
           return null;
         }
       }
-      const b2 = makeBoard({ title, about: str(a.about) || (src ? `From \u201C${src.title || src.id}\u201D` : void 0), piece: piece?.id }, { now, author: AUTHOR });
+      const b2 = makeBoard({ title, about: str(a.about) || (src ? `From \u201C${src.title || src.id}\u201D` : void 0), piece: piece?.id, game: a.game === true }, { now, author: AUTHOR });
       save(root, b2);
       if (piece && !piece.board) {
         const next = { ...piece, board: b2.id, updated: now };
@@ -3179,7 +3185,7 @@ ${rel2}`);
         delete next._path;
         save(root, next);
       }
-      print(`New board: ${b2.title}  (${b2.id})${src ? ` \u2014 linked from ${src.id}, with the source pinned. Pin and connect from here, then leave an agent-note.` : ""}`);
+      print(`New board: ${b2.game ? "\u{1F3AE} " : ""}${b2.title}  (${b2.id})${b2.game ? " \u2014 a game board: hidden in Boards unless Settings \u203A Corkboard \u203A Show the game board is on." : ""}${src ? ` \u2014 linked from ${src.id}, with the source pinned. Pin and connect from here, then leave an agent-note.` : ""}`);
       return b2;
     }
     case "pin": {
@@ -3232,7 +3238,12 @@ ${rel2}`);
       const spot = placeNear(pins, { anchor: near, ...size });
       const at = kind === "frame" ? placeNear(pins.filter((p) => p.kind === "frame"), { ...size }) : near?.kind === "frame" ? placeNear(pins, { anchor: { x: near.x + 40, y: near.y + 40, w: size.w, h: size.h }, ...size, gap: 16 }) : spot;
       const address = kind === "frame" ? { domain: str(a.domain), perspective: str(a.perspective), scale: str(a.scale), time: str(a.time) } : void 0;
-      const pin = makePin({ board: b2.id, kind, title: str(a.title) || (kind === "card" ? cards[cardId].label : kind === "source" ? sourcesById[a.source].title : void 0), text: str(a.text), url: str(a.url) || void 0, source: kind === "source" ? a.source : void 0, card: cardId, address, ...at }, { now, author: AUTHOR });
+      if (str(a.author) && !b2.game) {
+        print("--author is only for a game board; pins elsewhere are marked as Claude's.");
+        return null;
+      }
+      const pinAuthor = b2.game && str(a.author) ? str(a.author) : AUTHOR;
+      const pin = makePin({ board: b2.id, kind, title: str(a.title) || (kind === "card" ? cards[cardId].label : kind === "source" ? sourcesById[a.source].title : void 0), text: str(a.text), url: str(a.url) || void 0, source: kind === "source" ? a.source : void 0, card: cardId, address, ...at }, { now, author: pinAuthor });
       const errors = validateRecord(pin);
       if (errors.length) {
         print(`Not pinned: ${errors.join("; ")}`);
@@ -3255,6 +3266,42 @@ ${rel2}`);
         });
       }
       return pin;
+    }
+    case "pin-edit":
+    case "unpin": {
+      const pin = byType("pin").find((p) => p.id === rest[0]);
+      if (!pin) {
+        print(`No pin ${rest[0] || ""}. Try \`board <id>\`.`);
+        return null;
+      }
+      const b2 = byType("board").find((x) => x.id === pin.board);
+      if (!b2?.game) {
+        print("Pins can only be edited or removed on a game board (game: true). Elsewhere, add a pin instead.");
+        return null;
+      }
+      if (!pin.author || pin.author === "self") {
+        print("That pin is the owner's: agents never edit or remove it, even on the game board.");
+        return null;
+      }
+      if (cmd === "unpin") {
+        unlinkSync(path.join(root, pin._path));
+        print(`Unpinned from ${b2.title}: ${pinName(pin)}  (${pin.id})`);
+        return pin;
+      }
+      if (!str(a.title) && a.text == null) {
+        print("Usage: pin-edit <pin> [--title \u2026] [--text \u2026]");
+        return null;
+      }
+      const next = { ...pin, ...str(a.title) ? { title: str(a.title) } : {}, ...a.text != null ? { body: String(a.text).replace(/\s+$/, "") } : {}, updated: now };
+      delete next._path;
+      const errors = validateRecord(next);
+      if (errors.length) {
+        print(`Not saved: ${errors.join("; ")}`);
+        return null;
+      }
+      save(root, next);
+      print(`Updated on ${b2.title}: ${pinName(next)}  (${next.id})`);
+      return next;
     }
     case "previews": {
       const library = !!a.library;
@@ -3570,6 +3617,8 @@ Boards:    boards \xB7 board <id | words> \xB7 curate <board>
            pin <board> --title \u2026 [--text \u2026] [--kind note|link|quote|source|card] [--url \u2026] [--source s-\u2026] [--card Q\u2026] [--near p-\u2026]
            pin <board> --kind frame --title \u2026 [--domain \u2026] [--perspective \u2026] [--scale \u2026] [--time \u2026]   (then --near <frame> to pin inside it)
            connect <board> <pin> <pin> [--label \u2026]
+Game board: new-board <title> --game \xB7 pin <game board> \u2026 [--author "<who>"] \xB7 pin-edit <pin> [--title \u2026] [--text \u2026] \xB7 unpin <pin>
+           (agents may edit and remove agents' pins on a game board only; never the owner's)
            previews [board] [--pin p-\u2026] [--refresh] [--no-images]   (website previews; only the URL is sent; --library [--limit N] for your reading)
            card [Q\u2026] \xB7 card --atlas <entry-id>
 Atlas:     atlas <words> [--atlas-dir <clone of atlas_infodex>] \u2014 searches its small index, never the whole repo
@@ -3581,6 +3630,7 @@ Experiments: exps [--status proposed|active|done|shelved] \xB7 exp <id | words>
            validate
 Options: --data <dir>, --json
 You (Claude) may pin and tie red string, marked as yours. Never synthesise a string, write a draft, or edit the owner's pins, notes or card entries.
+On a game board (game: true) agents may also edit and remove pins agents made, and post under their own name.
 On experiments you may propose and log only: never select one, and never write its hypothesis, expectation, result, surprise or verdict.`);
       return null;
   }
