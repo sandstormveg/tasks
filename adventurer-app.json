@@ -1,6 +1,6 @@
 {
-  "versionCode": 9,
-  "versionName": "9",
-  "url": "https://github.com/sandstormveg/tasks/releases/download/adventurer-app-9/Adventurer.apk",
-  "notes": "Widget: a Hand in button next to Not now finishes the shown task (with a few seconds to undo); a quest opens the app. The widget reloads as soon as the app updates."
+  "versionCode": 10,
+  "versionName": "10",
+  "url": "https://github.com/sandstormveg/tasks/releases/download/adventurer-app-10/Adventurer.apk",
+  "notes": "Widget: Not now, Hand in and + Add share the row and shrink to fit, so a narrow widget never cuts one off."
 }
