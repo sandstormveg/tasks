@@ -57,6 +57,8 @@ are one line per item; open a single board or piece only when it's relevant.
     Behind an HTTPS proxy (a cloud session), run it with `NODE_USE_ENV_PROXY=1`. A site that refuses
     is listed with its reason, and its pin keeps showing the plain link.
   - Your pins and strings are marked as Claude's (`author: claude`) and shown that way in the app.
+  - **Never synthesise a string.** Synthesis is their act: their words for how two things connect. The tool
+    has no command for it, on purpose. Suggest a synthesis in chat if useful.
 - **The game board** (`game: true`, e.g. "Another World: from the world"): the game's own noticeboard,
   where the game's people, its director and the owner's other agents post new quests, fixes and what
   NPCs noticed. It's the one board where agents keep pins, not just add them:
@@ -66,8 +68,6 @@ are one line per item; open a single board or piece only when it's relevant.
     board the usual rule holds: add pins and red string, never edit or remove.
   - `new-board "<title>" --game` makes one; it's hidden in Boards unless Settings › Corkboard › "Show the
     game board" is on.
-  - **Never synthesise a string.** Synthesis is their act: their words for how two things connect. The tool
-    has no command for it, on purpose. Suggest a synthesis in chat if useful.
 - **Videos** — a job may fill in what a video lacks (`list --kind video --json` marks each with
   `hasTranscript` and `hasAiSummary`):
   - `transcript <id> --file <path> [--source youtube-captions]` saves captions as the transcript. If one is

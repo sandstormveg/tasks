@@ -13,6 +13,7 @@
 import { sealRecord, openRecord, sealBytes, openBytes } from "../core/crypto.js";
 import { nowIso } from "../core/model.js";
 import { compareDays } from "../core/dates.js";
+import { onShelf } from "../core/shelf.js";
 
 const REVISIONED = new Set(["entry", "day", "claim", "question"]);
 const CONTENT_KEYS = ["body", "title", "best", "hardest", "rating", "statement", "text", "media", "tags", "emotions", "privacy", "document", "day"];
@@ -82,11 +83,11 @@ export class Store {
   }
 
   entriesForDay(day) {
-    return this.all("entry").filter((e) => e.day === day).sort((a, b) => String(a.created).localeCompare(String(b.created)));
+    return this.all("entry").filter((e) => e.day === day && !onShelf(e)).sort((a, b) => String(a.created).localeCompare(String(b.created)));
   }
 
   entriesBetween(from, to) {
-    return this.all("entry").filter((e) => (!from || compareDays(e.day, from) >= 0) && (!to || compareDays(e.day, to) <= 0));
+    return this.all("entry").filter((e) => !onShelf(e) && (!from || compareDays(e.day, from) >= 0) && (!to || compareDays(e.day, to) <= 0));
   }
 
   day(date) { return this.get(date); }

@@ -3,6 +3,9 @@
 // View options (per device): a drawn preview of each board's pins and strings, and
 // descriptions on or off. Each board also has a MindPrimer switch: on means the board
 // may appear in the game (its scrying glass opens #/boards?mindprimer=1, which lists only those).
+// A game board (game: true, "from the world") is the game's own noticeboard, where its people and
+// Silica's agents post: hidden here unless Settings › Corkboard › "Show the game board" is on,
+// and always listed (first) in the game's MindPrimer view.
 
 import { html, raw, on, promptSheet } from "../../ui/dom.js";
 import { icon } from "../../ui/icons.js";
@@ -38,8 +41,9 @@ export async function mount(el, ctx, route, ui) {
   function render() {
     const records = ctx.records();
     const pieces = Object.fromEntries(ctx.pieces().map((p) => [p.id, p]));
-    const boards = ctx.boards().filter((b) => !onlyPrimer || b.mindprimer).map((b) => { const parts = boardParts(records, b.id); return { b, parts, sum: boardSummary(parts) }; })
-      .sort((x, y) => String(y.b.updated || "").localeCompare(String(x.b.updated || "")));
+    const showGame = !!ctx.settings().showGameBoard;
+    const boards = ctx.boards().filter((b) => (onlyPrimer ? b.mindprimer || b.game : !b.game || showGame)).map((b) => { const parts = boardParts(records, b.id); return { b, parts, sum: boardSummary(parts) }; })
+      .sort((x, y) => (y.b.game ? 1 : 0) - (x.b.game ? 1 : 0) || String(y.b.updated || "").localeCompare(String(x.b.updated || "")));
     el.innerHTML = String(boards.length
       ? html`${onlyPrimer ? "" : html`<p class="small muted list-hint">Red string is a connection you've noticed but not worked out yet. Synthesise it and it turns to thread.</p>
         <div class="row wrap board-view-opts">
@@ -49,7 +53,7 @@ export async function mount(el, ctx, route, ui) {
         </div>`}
         <div class="board-grid ${view.preview ? "" : "no-preview"}">${boards.map(({ b, parts, sum }) => html`<a class="board-tile" href="#/board/${b.id}">
           <div class="board-tile-cork">${view.preview ? raw(previewSvg(boardPreview(parts))) : ""}<span class="bt-pins">${sum.pins}</span>${sum.red ? html`<span class="bt-red">〰 ${sum.red}</span>` : ""}${sum.synthesised ? html`<span class="bt-syn">━ ${sum.synthesised}</span>` : ""}
-            ${onlyPrimer ? "" : html`<button class="bt-primer ${b.mindprimer ? "on" : ""}" data-primer="${b.id}" title="${b.mindprimer ? "Shown in MindPrimer. Tap to hide" : "Not in MindPrimer. Tap to show it in the game"}" aria-pressed="${b.mindprimer ? "true" : "false"}">◈ ${b.mindprimer ? "In MindPrimer" : "MindPrimer"}</button>`}</div>
+            ${b.game ? html`<span class="bt-game" title="The game's board: its people and your agents post here">🎮 Game</span>` : onlyPrimer ? "" : html`<button class="bt-primer ${b.mindprimer ? "on" : ""}" data-primer="${b.id}" title="${b.mindprimer ? "Shown in MindPrimer. Tap to hide" : "Not in MindPrimer. Tap to show it in the game"}" aria-pressed="${b.mindprimer ? "true" : "false"}">◈ ${b.mindprimer ? "In MindPrimer" : "MindPrimer"}</button>`}</div>
           <div class="board-tile-title">${b.title}</div>
           ${view.desc ? html`<div class="src-meta">${[b.piece && pieces[b.piece] ? `for “${pieces[b.piece].title}”` : "", b.about, b.author && b.author !== "self" ? "kept by Claude" : ""].filter(Boolean).join(" · ")}</div>` : ""}
         </a>`)}</div>`

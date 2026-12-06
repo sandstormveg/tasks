@@ -721,3 +721,11 @@ body:has(.select-bar) .content { padding-bottom: calc(var(--tabbar-h) + var(--sa
 .rich-field:empty::before { content: attr(data-placeholder); color: var(--ink-3); pointer-events: none; }
 .md-box[data-mode="preview"] .rich-field { display: none; }
 .fmt-scope + .fmt-scope, .field + .fmt-scope, .fmt-scope + .field { margin-top: 12px; }
+
+/* Library lists (src/core/shelf.js): tap a line to tick it */
+.shelf-list-card { padding: 12px 14px; margin-bottom: 10px; }
+.shelf-list-head { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; color: inherit; text-decoration: none; margin-bottom: 6px; }
+.shelf-item { display: flex; align-items: flex-start; gap: 10px; width: 100%; padding: 7px 2px; background: none; border: 0; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.shelf-item .box { flex: none; width: 20px; height: 20px; margin-top: 1px; border: 2px solid var(--line); border-radius: 6px; display: grid; place-items: center; font-size: 13px; line-height: 1; color: var(--accent-ink); }
+.shelf-item.done .box { background: var(--accent); border-color: var(--accent); }
+.shelf-item.done > span:last-child { text-decoration: line-through; opacity: 0.6; }

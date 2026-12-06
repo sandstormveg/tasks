@@ -85,6 +85,8 @@ export function makeBoard(fields = {}, { now, author = "self" } = {}) {
     piece: fields.piece || undefined,
     experiment: fields.experiment || undefined,
     tags: fields.tags?.length ? fields.tags : undefined,
+    // The game's own board ("from the world"): hidden from Boards unless Settings shows it; agents may keep its pins.
+    game: fields.game === true ? true : undefined,
     author,
     created: now,
     updated: now,

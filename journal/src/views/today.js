@@ -171,7 +171,8 @@ export async function mount(el, ctx, route, ui) {
 
   function renderMeta() {
     el.querySelector("#cmeta").innerHTML = String(html`<span>For</span><button type="button" data-act="day">${word}</button>
-      <span>·</span><button type="button" data-act="privacy">${PRIVACY_LEVELS[draft.privacy || "normal"].label}</button>${privacyBadge(draft.privacy)}`);
+      <span>·</span><button type="button" data-act="privacy">${PRIVACY_LEVELS[draft.privacy || "normal"].label}</button>${privacyBadge(draft.privacy)}
+      <span>·</span><button type="button" data-act="shelf" title="Save into this day's journal, or into your Library">${draft.shelf === "library" ? "★ Library" : "Journal"}</button>`);
   }
 
   function renderMedia() {
@@ -192,7 +193,7 @@ export async function mount(el, ctx, route, ui) {
       ta.value = "";
       fit();
       renderQuestion(); renderMeta(); renderMedia();
-      toast("Saved", { action: "Open", onAction: () => ctx.navigate(`#/entry/${entry.id}`) });
+      toast(entry.shelf === "library" ? "Saved to your Library" : "Saved", { action: "Open", onAction: () => ctx.navigate(`#/entry/${entry.id}`) });
     } catch (err) { errorToast(err); }
   }
 
@@ -442,6 +443,7 @@ export async function mount(el, ctx, route, ui) {
       }
       if (act === "day") return pickDay();
       if (act === "privacy") return pickPrivacy();
+      if (act === "shelf") { draft.shelf = draft.shelf === "library" ? undefined : "library"; renderMeta(); persist(); return; }
       const card = (el.querySelector("#prompts")._cards || []).find((c) => c.id === btn.dataset.card);
       if (act === "why") return el.querySelector(`[data-why="${CSS.escape(btn.dataset.card)}"]`)?.classList.toggle("hidden");
       if (act === "dismiss") return dismissCard(btn.dataset.card);

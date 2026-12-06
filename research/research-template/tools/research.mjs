@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Research tool — bundled from sandstormveg/Journal_system (tools/research.mjs). inputs:2fec313788066fe8
+// Research tool — bundled from sandstormveg/Journal_system (tools/research.mjs). inputs:41389119b112a7c9
 // Do not edit here; rebuild with `npm run bundle-cli` in the app repository.
 
 // tools/research.mjs
@@ -1054,6 +1054,8 @@ var FIELD_ORDER = {
     "source",
     "links",
     "primer",
+    "shelf",
+    "starred_from",
     "imported",
     "sealed",
     "deleted"
@@ -1596,7 +1598,9 @@ var ENTRY_KINDS = {
   photo: "Photos",
   conversation: "Conversation",
   document: "Document",
-  import: "Imported"
+  import: "Imported",
+  list: "List",
+  passage: "Starred passage"
 };
 var PRIVACY_LEVELS = {
   normal: { label: "Normal", hint: "Synced and searchable. AI reads it only when you ask for AI help." },
