@@ -332,6 +332,27 @@
       "created": "2026-12-05",
       "notes": "",
       "parentId": "print-wavelength-board-game-mwrrvrxt"
+    },
+    {
+      "id": "run-memtest86-on-om",
+      "title": "Run MemTest86 on om's RAM (after the 7 Dec bluescreen)",
+      "category": "Life Admin",
+      "created": "2026-12-07",
+      "notes": "",
+      "suggestions": [
+        {
+          "text": "om bluescreened 7 Dec 16:53 (0x50 PAGE_FAULT_IN_NONPAGED_AREA). Likely cause: 4 mixed RAM sticks (48GB) running at XMP 3200. Keep XMP off (2133) in the BIOS until this passes.",
+          "author": "Claude Opus 5.5 — Daimon (om)"
+        },
+        {
+          "text": "How: download MemTest86 Free from memtest86.com, use its image tool to write a USB stick (wipes the stick), reboot and boot from USB (F8/F11/F12 boot menu), let it run all 4 passes (a few hours). 0 errors = pass. Any errors: test sticks one pair at a time to find the bad pair.",
+          "author": "Claude Opus 5.5 — Daimon (om)"
+        },
+        {
+          "text": "If it passes at 2133, you can try XMP on again and rerun; if errors only appear at 3200, leave XMP off or drop to 3000/2933.",
+          "author": "Claude Opus 5.5 — Daimon (om)"
+        }
+      ]
     }
   ]
 }
