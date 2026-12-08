@@ -301,31 +301,6 @@
       "notes": ""
     },
     {
-      "id": "print-wavelength-board-game-mwrrvrxt",
-      "title": "print wavelength board game",
-      "category": "R&D",
-      "created": "2026-11-22",
-      "notes": "",
-      "assist": false,
-      "noteItems": [
-        {
-          "id": "n-mwy47u1jmkn8",
-          "text": "maybe get a wifi attachment for my printer",
-          "done": false,
-          "created": "2026-11-26T22:19:38.832Z",
-          "updated": "2026-11-26T22:19:38.832Z"
-        },
-        {
-          "id": "n-mxchtjkmohfq",
-          "text": "https://makerworld.com/en/models/1506167-wavelength-perfect-match-complete-game#profileId-1593938",
-          "done": false,
-          "created": "2026-12-06T23:49:13.173Z",
-          "updated": "2026-12-06T23:49:13.173Z"
-        }
-      ],
-      "questNominated": true
-    },
-    {
       "id": "get-a-usb-extender-cord-hacc",
       "title": "Get a USB extender cord",
       "category": "R&D",
