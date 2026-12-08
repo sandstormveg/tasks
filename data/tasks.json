@@ -156,7 +156,16 @@
       "category": "Life Admin",
       "created": "2026-09-27",
       "notes": "",
-      "assist": true
+      "assist": true,
+      "noteItems": [
+        {
+          "id": "n-mxe1284rvmty",
+          "text": "any places in Melbourne ideally near Northcote to sell my guitars to or should i sell them on facebook marketplace?",
+          "done": false,
+          "created": "2026-12-08T01:35:37.131Z",
+          "updated": "2026-12-08T01:35:37.131Z"
+        }
+      ]
     },
     {
       "id": "buy-a-new-microwave-mui7c03v",
