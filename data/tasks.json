@@ -353,7 +353,8 @@
       "category": "Shopping 🛍️",
       "created": "2026-12-09",
       "notes": "",
-      "assist": false
+      "assist": false,
+      "parentId": "buy-a-new-microwave-mui7c03v"
     },
     {
       "id": "research-kmart-ones-mxfmul8y",
