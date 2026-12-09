@@ -330,6 +330,14 @@
           "author": "Claude Opus 5.5 — Daimon (om)"
         }
       ]
+    },
+    {
+      "id": "system-of-tasks-just-for-sarah-mxfmqp0w",
+      "title": "System of tasks just for sarah",
+      "category": "Development",
+      "created": "2026-12-09",
+      "notes": "",
+      "assist": false
     }
   ]
 }
