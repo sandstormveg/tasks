@@ -362,7 +362,8 @@
       "category": "Shopping 🛍️",
       "created": "2026-12-09",
       "notes": "",
-      "assist": false
+      "assist": false,
+      "parentId": "rice-cooker-muku4zkz"
     },
     {
       "id": "research-kmart-ones-mxfmumfu",
