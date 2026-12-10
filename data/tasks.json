@@ -156,7 +156,7 @@
       "category": "Life Admin",
       "created": "2026-09-27",
       "notes": "",
-      "assist": true,
+      "assist": false,
       "noteItems": [
         {
           "id": "n-mxe1284rvmty",
