@@ -1697,9 +1697,7 @@ function parentTaskOf(task) {
   return isSubtask(task) ? state.tasks.find((t) => t._repo === task._repo && t.id === task.parentId) : null;
 }
 
-// Subtasks appear nested under their parent in the Active list, but the Assistance
-// tab lists tasks flat — so a subtask opened there has no visible link back to what
-// it belongs to. This small breadcrumb (used in both detail views) fixes that.
+// Both detail views show the parent even when the sidebar is collapsed.
 function subtaskParentLinkHtml(task) {
   const parent = parentTaskOf(task);
   return parent ? `<button type="button" class="subtask-parent-link">↳ Subtask of ${esc(parent.title)}</button>` : "";
@@ -3235,6 +3233,8 @@ async function duplicateHistoryEntry(entry) {
 }
 
 // ---------- assistance tab: suggestions + scratchpad per task ----------
+const expandedAssistParents = persistentSet("tasks_expanded_assist_parents");
+
 function renderAssistList() {
   saveUiState();
   const container = el("#assist-list");
@@ -3244,28 +3244,73 @@ function renderAssistList() {
     container.innerHTML = `<div class="empty-state">No tasks opted in yet. Tap the ✦ on any task in the Active tab to have an AI assistant work on it.</div>`;
     return;
   }
-  const groups = groupBy(tasks, "category");
+  const keys = new Set(tasks.map(taskKey));
+  const children = new Map();
+  const roots = [];
+  for (const task of tasks) {
+    const parentKey = taskKey({ _repo: task._repo, id: task.parentId });
+    if (!task.parentId || parentKey === taskKey(task) || !keys.has(parentKey)) {
+      roots.push(task);
+    } else {
+      if (!children.has(parentKey)) children.set(parentKey, []);
+      children.get(parentKey).push(task);
+    }
+  }
+
+  let branchNumber = 0;
+  function appendBranch(target, task) {
+    const key = taskKey(task);
+    const kids = children.get(key) || [];
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "assist-item" + (key === state.selectedAssistKey ? " selected" : "");
+    const badges = [];
+    if ((task.suggestions || []).length) badges.push(`<span class="badge badge-sug" title="${task.suggestions.length} suggestion(s)">✦ ${task.suggestions.length}</span>`);
+    if (claudeNoteItems(task).some((n) => !n.done)) badges.push(`<span class="badge badge-note" title="An agent did something here you haven't checked off yet">🤖</span>`);
+    if (noteItems(task).length) badges.push(`<span class="badge badge-note" title="${noteItems(task).length} note(s)">✎ ${noteItems(task).length}</span>`);
+    btn.innerHTML = `<span class="assist-item-title">${esc(task.title)}</span>${badges.join("")}`;
+    btn.addEventListener("click", () => selectAssistTask(task));
+    if (!kids.length) {
+      target.appendChild(btn);
+      return;
+    }
+
+    const row = document.createElement("div");
+    row.className = "assist-branch-row";
+    const group = document.createElement("div");
+    group.className = "assist-subtasks";
+    group.id = `assist-subtasks-${++branchNumber}`;
+    const toggle = document.createElement("button");
+    toggle.type = "button";
+    toggle.className = "assist-branch-toggle";
+    toggle.setAttribute("aria-controls", group.id);
+    function showExpanded(expanded) {
+      group.hidden = !expanded;
+      toggle.setAttribute("aria-expanded", String(expanded));
+      const label = `${expanded ? "Hide" : "Show"} ${kids.length} ${kids.length === 1 ? "subtask" : "subtasks"} for ${task.title}`;
+      toggle.setAttribute("aria-label", label);
+      toggle.title = label;
+      toggle.textContent = `${expanded ? "▾" : "▸"} ${kids.length}`;
+    }
+    toggle.addEventListener("click", () => {
+      const expanded = group.hidden;
+      if (expanded) expandedAssistParents.add(key);
+      else expandedAssistParents.delete(key);
+      showExpanded(expanded);
+    });
+    showExpanded(expandedAssistParents.has(key));
+    row.append(btn, toggle);
+    kids.forEach((child) => appendBranch(group, child));
+    target.append(row, group);
+  }
+
+  const groups = groupBy(roots, "category");
   Object.keys(groups).sort().forEach((cat) => {
     const catEl = document.createElement("div");
     catEl.className = "assist-cat";
     catEl.textContent = cat;
     container.appendChild(catEl);
-    groups[cat].forEach((task) => {
-      const btn = document.createElement("button");
-      btn.className = "assist-item" + (taskKey(task) === state.selectedAssistKey ? " selected" : "");
-      // Badges make it obvious at a glance where there's already work to pick up:
-      // ✦ = an agent left suggestions, 🤖 = an agent actually did something, ✎ = you've written notes.
-      const badges = [];
-      if ((task.suggestions || []).length) badges.push(`<span class="badge badge-sug" title="${task.suggestions.length} suggestion(s)">✦ ${task.suggestions.length}</span>`);
-      if (claudeNoteItems(task).some((n) => !n.done)) badges.push(`<span class="badge badge-note" title="An agent did something here you haven't checked off yet">🤖</span>`);
-      if (noteItems(task).length) badges.push(`<span class="badge badge-note" title="${noteItems(task).length} note(s)">✎ ${noteItems(task).length}</span>`);
-      btn.innerHTML = `
-        <span class="assist-item-title">${esc(task.title)}</span>
-        ${badges.join("")}
-      `;
-      btn.addEventListener("click", () => selectAssistTask(task));
-      container.appendChild(btn);
-    });
+    groups[cat].forEach((task) => appendBranch(container, task));
   });
 }
 

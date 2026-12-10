@@ -400,6 +400,15 @@ main.view.columns-view { max-width: none; padding: 20px 20px 0; }
   font-size: 13.5px;
 }
 .assist-item:hover { background: var(--panel-2); }
+.assist-branch-row { display: flex; align-items: stretch; gap: 4px; }
+.assist-branch-row .assist-item { flex: 1; min-width: 0; }
+.assist-branch-toggle {
+  flex: 0 0 auto; min-width: 40px; padding: 0 5px;
+  border: 1px solid var(--border); border-radius: 8px; background: var(--panel);
+  color: var(--accent-2); font: inherit; font-size: 11px; cursor: pointer;
+}
+.assist-branch-toggle:hover, .assist-branch-toggle:focus-visible { background: var(--panel-2); border-color: var(--accent-2); }
+.assist-subtasks { margin: 3px 0 5px 11px; padding-left: 6px; border-left: 1px solid var(--border); }
 .assist-item.selected { background: var(--accent); color: #0f1117; font-weight: 600; }
 .assist-item-title {
   flex: 1;
