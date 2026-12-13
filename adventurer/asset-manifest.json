@@ -1,5 +1,5 @@
 {
- "version": "2dbb78f78da3",
+ "version": "11a702bb31b0",
  "files": [
   "./",
   "fonts/caveat-700.woff2",
@@ -52,6 +52,7 @@
   "src/data/checkin.js",
   "src/data/github.js",
   "src/data/health.js",
+  "src/data/joybridge.js",
   "src/data/media.js",
   "src/data/notices.js",
   "src/data/shell.js",

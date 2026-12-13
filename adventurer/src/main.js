@@ -6,6 +6,7 @@
 import { createContext, loadHost } from "./app.js";
 import { $, $$, html, toast } from "./ui/dom.js";
 import { checkUpdate, installUpdate } from "./data/shell.js";
+import { joyHello, joyHere } from "./data/joybridge.js";
 
 const VIEWS = {
   board: () => import("./views/board.js"),
@@ -59,6 +60,7 @@ async function boot() {
     };
     const mod = await VIEWS[r.name]();
     if (mine !== seq) return;
+    joyHere({ view: r.name, quest: r.name === "board" && r.params[0] ? { id: decodeURIComponent(r.params[0]) } : null });
     // A fresh element per view: reusing one piled up each visit's click handlers, so a
     // quest tapped after a few tab switches opened several stacked pop-ups (Close took two taps).
     const old = $("#content"), el = old.cloneNode(false);
@@ -70,6 +72,7 @@ async function boot() {
     }
   }
   addEventListener("hashchange", show);
+  joyHello().then((on) => on && joyHere({ view: route().name }));
   swipeTabs();
   await show();
 

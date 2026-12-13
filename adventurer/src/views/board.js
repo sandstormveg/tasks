@@ -5,6 +5,7 @@
 // turn-in with the proof it asks for (GPS check-in, camera-verified reps,
 // photo, journal day, or your word). Accepting puts it on the task list.
 
+import { joyHere } from "../data/joybridge.js";
 import { html, sheet, toast, errorToast, promptSheet } from "../ui/dom.js";
 import { OPEN, DIFFICULTY, PROOF_LABEL, PROOFS, EXERCISES, boardOrder, newId, complete, payout, isOverdue } from "../core/quests.js";
 import { greet, seedOf, proofTip, stamped, filedRequest, inferredIntro, cheerAccept, cheerTurnIn, cheerLevel, sayAbandon, sayFailed, questPitch } from "../core/relay.js";
@@ -248,6 +249,7 @@ function position({ highAccuracy = true } = {}) {
 
 async function openQuest(ctx, q) {
   if (!q) return;
+  joyHere({ view: "board", quest: { id: q.id, title: q.title } });
   const s = ctx.settings();
   const tasks = q.taskIds.map((id) => ({ id, title: ctx.taskTitle(id) }));
   const ev = q.evidence;

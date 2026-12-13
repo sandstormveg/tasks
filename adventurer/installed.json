@@ -1,5 +1,5 @@
 {
- "source": "sandstormveg/Adventurer@6c16c1b728be",
+ "source": "sandstormveg/Adventurer@c583a920d03e",
  "files": [
   "fonts/caveat-700.woff2",
   "fonts/caveat-OFL.txt",
@@ -51,6 +51,7 @@
   "src/data/checkin.js",
   "src/data/github.js",
   "src/data/health.js",
+  "src/data/joybridge.js",
   "src/data/media.js",
   "src/data/notices.js",
   "src/data/shell.js",
