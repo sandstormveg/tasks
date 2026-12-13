@@ -430,4 +430,4 @@ body.stamp .content { animation: stamp .9s ease-out; }
 .jc-form textarea { flex: 1; resize: none; }
 
 /* Desktop Joy is on this PC (src/data/joybridge.js): she takes the receptionist's place. */
-.joy-desktop .relay-counter { display: none; }
+.joy-desktop .relay-counter:not(.coach-counter) { display: none; }
