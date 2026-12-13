@@ -1,7 +1,7 @@
 // Talk to Joy: tap her counter on the board. Each message is saved as an ask in the private
 // tasks-data repo (guild-log/asks/); desktop Joy on om answers it, usually within a minute or two
 // while she's running. No AI runs in the app: it only writes the message and reads the answer.
-import { sheet, escapeHtml, errorToast } from "./dom.js";
+import { sheet, raw, escapeHtml, errorToast } from "./dom.js";
 import { QuestRemote } from "../data/github.js";
 
 const FACE = (n) => `icons/joy/${n}.webp`;
@@ -26,11 +26,11 @@ export async function openJoyChat(ctx) {
 
   return sheet({
     title: `Talk to ${name}`,
-    body: `<div class="jc-head"><img class="jc-face" data-face src="${FACE("calm")}" alt="${escapeHtml(name)}" width="96" height="96">
+    body: raw(`<div class="jc-head"><img class="jc-face" data-face src="${FACE("calm")}" alt="${escapeHtml(name)}" width="96" height="96">
       <p class="small muted" data-status>Fetching your messages…</p></div>
-      <div class="jc-log" data-log aria-live="polite"></div>`,
-    foot: `<form class="jc-form" data-send><textarea name="text" rows="2" maxlength="2000" placeholder="Message ${escapeHtml(name)}…" autofocus></textarea>
-      <button class="btn" type="submit">Send</button></form>`,
+      <div class="jc-log" data-log aria-live="polite"></div>`),
+    foot: raw(`<form class="jc-form" data-send><textarea name="text" rows="2" maxlength="2000" placeholder="Message ${escapeHtml(name)}…" autofocus></textarea>
+      <button class="btn" type="submit">Send</button></form>`),
     setup(d) {
       const img = d.querySelector("[data-face]");
       const log = d.querySelector("[data-log]");
