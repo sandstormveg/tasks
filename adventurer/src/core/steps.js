@@ -17,6 +17,27 @@ export function vitFromSteps(days, stepsPerVit = STEPS_PER_VIT) {
   return { perDay, total };
 }
 
+/** Steps a day that count as everyday moving, not exercise; above it, 100 steps ≈ one brisk minute. */
+export const STEPS_BASELINE = 4000;
+export const STEPS_PER_ACTIVE_MIN = 100;
+
+/**
+ * Moderate minutes in the 7 days up to `today`, estimated from daily step totals: steps above the
+ * everyday baseline at a brisk-walking cadence (about 100 steps a minute). null when no day in the
+ * window has a step count (unmeasured), 0 when there are counts but none above the baseline.
+ */
+export function activeMinutesFromSteps(days, today) {
+  const end = Date.parse(today);
+  let seen = false, mins = 0;
+  for (const [day, raw] of Object.entries(days || {})) {
+    const age = (end - Date.parse(day)) / 864e5;
+    if (!(age >= 0 && age < 7)) continue;
+    seen = true;
+    mins += Math.max(0, (Number(raw) || 0) - STEPS_BASELINE) / STEPS_PER_ACTIVE_MIN;
+  }
+  return seen ? Math.round(mins) : null;
+}
+
 /** The steps file's days, or none: a missing or malformed file is not an error. */
 export function stepsDoc(text) {
   if (!text) return { days: {} };

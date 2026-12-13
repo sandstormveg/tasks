@@ -428,3 +428,6 @@ body.stamp .content { animation: stamp .9s ease-out; }
 .jc-sug-foot { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 6px; }
 .jc-form { display: flex; gap: 8px; width: 100%; align-items: flex-end; }
 .jc-form textarea { flex: 1; resize: none; }
+
+/* Desktop Joy is on this PC (src/data/joybridge.js): she takes the receptionist's place. */
+.joy-desktop .relay-counter { display: none; }

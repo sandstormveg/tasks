@@ -12,7 +12,7 @@
 
 import { METRICS, ATTRIBUTES } from "./norms.js";
 import { localDay } from "./quests.js";
-import { vitFromSteps } from "./steps.js";
+import { vitFromSteps, activeMinutesFromSteps } from "./steps.js";
 import { sha256, canonical } from "./sha256.js";
 import * as PERMIT from "./permit.js";
 
@@ -137,12 +137,18 @@ export function attributeStats({ quests = [], history = [], measurements = [], p
       return n ? { value: n, from: "quests" } : null;
     },
     reflections: () => { const v = questWeight(quests, "wis"); return v ? { value: v, from: "quests" } : null; },
-    // Minutes of watch workouts and tracked jogs in the last 7 days (the endurance mission itself isn't counted twice).
+    // Minutes of watch workouts and tracked jogs in the last 7 days (the endurance mission itself isn't counted twice),
+    // or the week's steps turned into brisk minutes, whichever is more (a jog's steps are in both, so never add them).
     activeMinutes: () => {
       const weekAgo = new Date(Date.parse(today) - 7 * 864e5).toISOString().slice(0, 10);
       const mins = done.filter((q) => q.evidence?.type === "jog" && q.origin !== "endurance" && localDay(q.evidence.started || q.completed) > weekAgo)
         .reduce((s, q) => s + (Number(q.evidence.minutes) || 0), 0);
-      return mins ? { value: Math.round(mins), from: "workouts" } : null;
+      const fromSteps = activeMinutesFromSteps(stepsDays, today);
+      const typed = latest("activeMinutes");
+      const recentTyped = typed && (typed.date || "") > weekAgo ? Number(typed.value) || 0 : null;
+      const best = [[mins || null, "workouts"], [recentTyped, "typed"], [fromSteps, "steps"]]
+        .filter(([v]) => v != null).sort((x, y) => y[0] - x[0])[0];
+      return best ? { value: Math.round(best[0]), from: best[1], ...(best[1] === "typed" ? { date: typed.date } : {}) } : null;
     },
     learning: () => {
       const v = questWeight(quests, "int") + (Number(latest("books")?.value) || 0);
