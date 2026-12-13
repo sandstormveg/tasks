@@ -413,3 +413,14 @@ body.stamp .content { animation: stamp .9s ease-out; }
 .signin { margin: 0.5rem 0; }
 .signin-code b { font-family: var(--mono, monospace); font-size: 1.5rem; letter-spacing: 0.12em; }
 .attr-raise { margin: 2px 0 4px; }
+
+/* Talk to Joy (ui/joychat.js) */
+.jc-head { display: flex; gap: 12px; align-items: center; margin-bottom: 10px; }
+.jc-face { width: 96px; height: 96px; border: 1px solid var(--amber); border-radius: 6px; object-fit: cover; flex: none; background: #0c2a2a; }
+.jc-log { display: flex; flex-direction: column; gap: 8px; max-height: 46vh; overflow-y: auto; }
+.jc-me, .jc-joy { padding: 8px 10px; border-radius: 8px; max-width: 88%; white-space: pre-wrap; overflow-wrap: anywhere; }
+.jc-me { align-self: flex-end; background: rgba(31, 174, 116, .18); border: 1px solid var(--border); }
+.jc-joy { align-self: flex-start; background: rgba(255, 176, 0, .08); border: 1px solid var(--amber); }
+.jc-wait { color: var(--muted); }
+.jc-form { display: flex; gap: 8px; width: 100%; align-items: flex-end; }
+.jc-form textarea { flex: 1; resize: none; }

@@ -12,6 +12,7 @@ import { questMap, mappable } from "../ui/questmap.js";
 import { openEncounter } from "../ui/encounter.js";
 import { OBJECTIVE_TYPES, hasObjectives, objectiveXp, objectiveCount, ready, isDone, isAuto, howItCompletes, markDone, unmark, claimed } from "../core/objectives.js";
 import { speak } from "../ui/voice.js";
+import { openJoyChat } from "../ui/joychat.js";
 import { checkIn } from "../core/geo.js";
 import { geosearchUrl, scoutQuests } from "../core/scout.js";
 import { relayCounter, relayBubble } from "../ui/relay.js";
@@ -142,12 +143,8 @@ export async function mount(el, ctx, route, ui) {
   });
 
   el.addEventListener("click", async (e) => {
-    // Tap Joy's box: she says what's on it (her voice, or the device's if that's allowed).
-    if (e.target.closest("[data-say-joy]") && !e.target.closest("button, a")) {
-      const s = ctx.settings();
-      const text = [...el.querySelectorAll("[data-say-joy] [data-line]")].map((p) => p.textContent.replace(/^>\s*/, "").replace(new RegExp(`^${s.relayName}:\\s*`), "")).join(" ");
-      return speak(text, s);
-    }
+    // Tap Joy's box: talk to her (desktop Joy answers through guild-log/asks).
+    if (e.target.closest("[data-say-joy]") && !e.target.closest("button, a")) return openJoyChat(ctx);
     const f = e.target.closest("[data-filter]");
     if (f) { filter = f.dataset.filter; draw(); return; }
     const card = e.target.closest(".quest[data-id], .note[data-id]");
