@@ -366,6 +366,14 @@
       "notes": "",
       "assist": false,
       "parentId": "rice-cooker-muku4zkz"
+    },
+    {
+      "id": "go-to-kmart-mxlluxtj",
+      "title": "go to Kmart",
+      "category": "Support",
+      "created": "2026-12-13",
+      "notes": "",
+      "assist": false
     }
   ]
 }
