@@ -91,7 +91,10 @@ async function nominateAsQuest(task) {
 }
 const questFlareOn = () => localStorage.getItem(questFlareKey) !== "off";
 const QUEST_DIFFICULTY = { trivial: "Trivial", easy: "Easy", normal: "Normal", hard: "Hard", epic: "Epic" };
-const getToken = () => localStorage.getItem(tokenKey) || "";
+// Falls back to the Guild's own token (same site, set in the Guild's Settings), so a task link
+// opened inside the phone app can still show private tasks. The Guild reads ours the same way.
+const guildToken = () => { try { return JSON.parse(localStorage.getItem("adventurer:secrets") || "{}").githubToken || ""; } catch { return ""; } };
+const getToken = () => localStorage.getItem(tokenKey) || guildToken();
 
 // A Set that persists to localStorage on every change — drop-in for the plain Sets
 // that track collapsed/expanded UI state (categories, subtasks, note details), so
@@ -3978,7 +3981,7 @@ el("#active-detail-back").addEventListener("click", closeActiveDetail);
 // ---------- settings ----------
 el("#settings-btn").addEventListener("click", () => {
   renderInstallStatus();
-  el("#settings-token").value = getToken();
+  el("#settings-token").value = localStorage.getItem(tokenKey) || "";
   el("#settings-quest-flare").checked = questFlareOn();
   el("#settings-quest-nominate").checked = questNominateOn();
   el("#settings-dialog").showModal();
