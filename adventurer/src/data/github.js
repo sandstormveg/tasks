@@ -9,6 +9,9 @@
 // Research is read for expedition objectives: the file list of research/ and the
 // front matter of new sources, never anything outside research/. Of the journal, only journal/activity.json
 // (entry counts per day) is read, for the daily Journal quest; entries themselves never are.
+// Messages to Joy: new asks in guild-log/asks/. Joy's suggestions: joy-inbox/, decide pending ones only.
+
+import { INBOX_NAME, decideItem } from "../core/joyinbox.js";
 
 const API = "https://api.github.com";
 
@@ -145,6 +148,31 @@ export class QuestRemote {
       body: JSON.stringify({ message: "ask: silica -> joy (Guild app)", content: b64.enc(JSON.stringify(ask, null, 1)) }),
     });
     return ask;
+  }
+
+  // Joy's suggestion inbox (joy-inbox/, written by desktop Joy). The app lists and reads it, and may only
+  // decide a pending item: approved or denied. It never creates, edits the text of, or deletes one.
+  async listJoyInbox() {
+    const r = await this.req(`/repos/${this.owner}/${this.repo}/contents/joy-inbox`);
+    return Array.isArray(r) ? r.filter((x) => x.type === "file" && INBOX_NAME.test(x.name)).map((x) => x.name).sort() : [];
+  }
+
+  async readJoyInbox(name) {
+    if (!INBOX_NAME.test(name)) throw new GitHubError("Not a Joy suggestion.", 400);
+    const got = await this.readAny(`joy-inbox/${name}`);
+    return got ? { item: JSON.parse(got.text), sha: got.sha } : null;
+  }
+
+  /** Approve or deny one pending suggestion (re-read first, so a decision made elsewhere wins). */
+  async decideJoyInbox(name, status, now = new Date()) {
+    const got = await this.readJoyInbox(name);
+    const next = got && decideItem(got.item, status, now);
+    if (!next) return got?.item || null;
+    await this.req(`/repos/${this.owner}/${this.repo}/contents/joy-inbox/${name}`, {
+      method: "PUT",
+      body: JSON.stringify({ message: `joy-inbox: ${status} on the phone (Guild app)`, content: b64.enc(JSON.stringify(next, null, 1)), sha: got.sha }),
+    });
+    return next;
   }
 
   async writeBytes(rel, bytes, { message }) {
