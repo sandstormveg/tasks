@@ -422,5 +422,9 @@ body.stamp .content { animation: stamp .9s ease-out; }
 .jc-me { align-self: flex-end; background: rgba(31, 174, 116, .18); border: 1px solid var(--border); }
 .jc-joy { align-self: flex-start; background: rgba(255, 176, 0, .08); border: 1px solid var(--amber); }
 .jc-wait { color: var(--muted); }
+.jc-inbox { display: flex; flex-direction: column; gap: 8px; margin-bottom: 10px; max-height: 32vh; overflow-y: auto; }
+.jc-sub { margin: 0; font-size: .9rem; color: var(--amber); }
+.jc-sug { padding: 8px 10px; border: 1px dashed var(--amber); border-radius: 8px; overflow-wrap: anywhere; }
+.jc-sug-foot { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 6px; }
 .jc-form { display: flex; gap: 8px; width: 100%; align-items: flex-end; }
 .jc-form textarea { flex: 1; resize: none; }

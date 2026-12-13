@@ -3,10 +3,22 @@
 // while she's running. No AI runs in the app: it only writes the message and reads the answer.
 import { sheet, raw, escapeHtml, errorToast } from "./dom.js";
 import { QuestRemote } from "../data/github.js";
+import { visibleItems } from "../core/joyinbox.js";
 
 const FACE = (n) => `icons/joy/${n}.webp`;
 const TALK = ["talk", "talk-wide", "calm", "talk", "oh", "calm"];
 const POLL_MS = 15000;
+
+const STATUS = { approved: "Approved: Joy starts it when her desktop is free", started: "Started", denied: "Denied" };
+
+function suggestions(items) {
+  if (!items.length) return "";
+  return `<h4 class="jc-sub">Joy's suggestions</h4>` + items.map((i) => `<div class="jc-sug" data-sug="${escapeHtml(i.id)}">
+    <b>${escapeHtml(i.task || "")}</b><div>${escapeHtml(i.text)}</div>
+    <div class="jc-sug-foot"><small class="muted">${escapeHtml(i.author || "")}</small>${i.status === "pending"
+      ? `<span><button class="btn small" data-decide="denied">Deny</button> <button class="btn small primary" data-decide="approved">Approve</button></span>`
+      : `<small class="muted">${escapeHtml(STATUS[i.status] || i.status)}</small>`}</div></div>`).join("");
+}
 
 function bubbles(asks, name) {
   if (!asks.length) return `<p class="small muted">No messages yet. Say hello.</p>`;
@@ -28,6 +40,7 @@ export async function openJoyChat(ctx) {
     title: `Talk to ${name}`,
     body: raw(`<div class="jc-head"><img class="jc-face" data-face src="${FACE("calm")}" alt="${escapeHtml(name)}" width="96" height="96">
       <p class="small muted" data-status>Fetching your messages…</p></div>
+      <div class="jc-inbox" data-inbox></div>
       <div class="jc-log" data-log aria-live="polite"></div>`),
     foot: raw(`<form class="jc-form" data-send><textarea name="text" rows="2" maxlength="2000" placeholder="Message ${escapeHtml(name)}…" autofocus></textarea>
       <button class="btn" type="submit">Send</button></form>`),
@@ -57,6 +70,29 @@ export async function openJoyChat(ctx) {
         } catch (err) { status.textContent = `Couldn't check for answers: ${err.message}`; }
         schedule();
       }
+      // Joy's suggestions: approve or deny here; desktop Joy's Studio shows the same list.
+      const box = d.querySelector("[data-inbox]");
+      let inbox = [];
+      const drawInbox = () => { box.innerHTML = suggestions(visibleItems(inbox)); };
+      (async () => {
+        try {
+          const names = (await remote.listJoyInbox()).slice(-30);
+          inbox = (await Promise.all(names.map((n) => remote.readJoyInbox(n)))).filter(Boolean).map((x) => x.item);
+          drawInbox();
+        } catch (err) { box.innerHTML = `<p class="small muted">Couldn't load Joy's suggestions: ${escapeHtml(err.message)}</p>`; }
+      })();
+      box.addEventListener("click", async (e) => {
+        const b = e.target.closest("[data-decide]");
+        if (!b) return;
+        const id = b.closest("[data-sug]").dataset.sug;
+        for (const x of b.parentElement.querySelectorAll("button")) x.disabled = true;
+        try {
+          await remote.checkPrivate();
+          const saved = await remote.decideJoyInbox(`${id}.json`, b.dataset.decide);
+          if (saved) inbox = inbox.map((i) => (i.id === id ? saved : i));
+        } catch (err) { errorToast(err, "Couldn't save that"); }
+        drawInbox();
+      });
       (async () => {
         try {
           const names = (await remote.listJoyAsks()).slice(-8);

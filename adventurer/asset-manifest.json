@@ -1,5 +1,5 @@
 {
- "version": "f00e46f94458",
+ "version": "2dbb78f78da3",
  "files": [
   "./",
   "fonts/caveat-700.woff2",
@@ -31,6 +31,7 @@
   "src/core/geo.js",
   "src/core/grades.js",
   "src/core/journalquest.js",
+  "src/core/joyinbox.js",
   "src/core/norms.js",
   "src/core/notices.js",
   "src/core/objectives.js",
