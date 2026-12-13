@@ -220,7 +220,31 @@ async function loadData({ quiet = false } = {}) {
   if (!quiet || viewFingerprint() !== before) renderWhenSafe(quiet);
   else renderSyncStatus();
   if (getOutbox().length && !state.syncError) flushOutbox().then((ok) => ok && loadData({ quiet: true }));
+  openLinkedTask();
 }
+
+// ---------- task links ----------
+// #task=<id> opens that task: the phone widget and "Copy link" use it. A private task
+// only opens for someone signed in who can see it.
+const taskLinkUrl = (task) => `${location.origin}${location.pathname}#task=${encodeURIComponent(task.id)}`;
+function openLinkedTask() {
+  const m = location.hash.match(/^#task=([^&]+)/);
+  if (!m || !state.dataLoaded) return;
+  const id = decodeURIComponent(m[1]);
+  const task = state.tasks.find((t) => t.id === id);
+  if (!task && getToken() && !state.privateLoaded) return; // private list not in yet: wait for it
+  window.history.replaceState(null, "", location.pathname + location.search);
+  if (!task) {
+    showToast({ message: getToken() ? "That task isn't on the list any more. It may be done." : "That task may be private. Add your token in Settings to see it." });
+    return;
+  }
+  switchToTab("active");
+  state.selectedCategory = task.category;
+  selectActiveTask(task);
+  applyDefaultCategory();
+  requestAnimationFrame(() => document.querySelector(`.task-card[data-task-key="${CSS.escape(taskKey(task))}"]`)?.scrollIntoView({ block: "center" }));
+}
+window.addEventListener("hashchange", openLinkedTask);
 
 function renderAfterLoad() {
   state.staleView = false;
@@ -1934,6 +1958,7 @@ function openTaskOptionsMenu(task, x, y) {
     <div class="combo-option" data-action="assist">✦ ${task.assist ? "Stop AI assistance" : "Start AI assistance"}</div>
     <div class="combo-option" data-action="vis">${task._repo === "private" ? "Make public" : "Make private"}</div>
     ${questNominateOn() && !state.questFlare?.[task.id] && !task.questId ? `<div class="combo-option" data-action="nominate">⚔ ${task.questNominated ? "Withdraw quest nomination" : "Nominate as a quest"}</div>` : ""}
+    ${task.id ? `<div class="combo-option" data-action="link">🔗 Copy link</div>` : ""}
     <div class="combo-option" data-action="nudge">🔔 ${task.nudge ? "Stop nudging me" : "Nudge me / priority"}</div>
     <div class="combo-option option-danger" data-action="delete">🗑 Delete task</div>
   `;
@@ -1956,6 +1981,12 @@ function openTaskOptionsMenu(task, x, y) {
   menu.querySelector('[data-action="nominate"]')?.addEventListener("click", () => {
     closeTaskOptionsMenu();
     nominateAsQuest(task);
+  });
+  menu.querySelector('[data-action="link"]')?.addEventListener("click", () => {
+    closeTaskOptionsMenu();
+    navigator.clipboard.writeText(taskLinkUrl(task)).then(
+      () => showToast({ message: task._repo === "private" ? "Link copied. It's a private task, so it only opens for you." : "Link copied." }),
+      () => showToast({ message: "Couldn't copy the link." }));
   });
   menu.querySelector('[data-action="nudge"]').addEventListener("click", () => {
     closeTaskOptionsMenu();
