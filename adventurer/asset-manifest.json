@@ -1,5 +1,5 @@
 {
- "version": "294e380e419d",
+ "version": "3d71bf06bdb8",
  "files": [
   "./",
   "fonts/caveat-700.woff2",
@@ -9,6 +9,12 @@
   "fonts/press-start-2p-OFL.txt",
   "fonts/press-start-2p.woff2",
   "icons/icon.svg",
+  "icons/joy/calm.webp",
+  "icons/joy/laugh.webp",
+  "icons/joy/oh.webp",
+  "icons/joy/smile-closed.webp",
+  "icons/joy/talk-wide.webp",
+  "icons/joy/talk.webp",
   "index.html",
   "manifest.webmanifest",
   "quests-template/.claude/skills/quests/SKILL.md",
@@ -56,6 +62,7 @@
   "src/ui/guildcard.js",
   "src/ui/health.js",
   "src/ui/jog.js",
+  "src/ui/joychat.js",
   "src/ui/moments.js",
   "src/ui/questmap.js",
   "src/ui/relay.js",

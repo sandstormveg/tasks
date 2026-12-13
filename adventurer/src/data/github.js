@@ -12,6 +12,8 @@
 
 const API = "https://api.github.com";
 
+const JOY_ASK = /^\d{8}-\d{6}-silica\.json$/;
+
 export class GitHubError extends Error {
   constructor(message, status) { super(message); this.status = status; }
 }
@@ -118,6 +120,31 @@ export class QuestRemote {
       body: JSON.stringify({ message, content: b64.enc(text), ...(sha ? { sha } : {}) }),
     });
     return r.content.sha;
+  }
+
+  // Messages to Joy (desktop Joy on om answers them). The app only lists, reads and creates new asks
+  // from "silica" to "joy" in guild-log/asks/; it never edits or answers one.
+  async listJoyAsks() {
+    const r = await this.req(`/repos/${this.owner}/${this.repo}/contents/guild-log/asks`);
+    return Array.isArray(r) ? r.filter((x) => x.type === "file" && JOY_ASK.test(x.name)).map((x) => x.name).sort() : [];
+  }
+
+  async readJoyAsk(name) {
+    if (!JOY_ASK.test(name)) throw new GitHubError("Not a message to Joy.", 400);
+    const got = await this.readAny(`guild-log/asks/${name}`);
+    return got ? JSON.parse(got.text) : null;
+  }
+
+  async newJoyAsk(text, now = new Date()) {
+    const p = (n) => String(n).padStart(2, "0");
+    const id = `${now.getFullYear()}${p(now.getMonth() + 1)}${p(now.getDate())}-${p(now.getHours())}${p(now.getMinutes())}${p(now.getSeconds())}-silica`;
+    const ask = { id, from: "silica", to: "joy", text: String(text).trim().slice(0, 2000), status: "open",
+      created: `${now.getFullYear()}-${p(now.getMonth() + 1)}-${p(now.getDate())}T${p(now.getHours())}:${p(now.getMinutes())}` };
+    await this.req(`/repos/${this.owner}/${this.repo}/contents/guild-log/asks/${id}.json`, {
+      method: "PUT",
+      body: JSON.stringify({ message: "ask: silica -> joy (Guild app)", content: b64.enc(JSON.stringify(ask, null, 1)) }),
+    });
+    return ask;
   }
 
   async writeBytes(rel, bytes, { message }) {

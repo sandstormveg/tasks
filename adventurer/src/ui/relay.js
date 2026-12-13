@@ -21,7 +21,7 @@ export function relayBubble(name, line) {
 }
 
 export function relayCounter(name, lines, tail = "") {
-  return html`<div class="relay relay-counter" data-say-joy role="button" tabindex="0" title="Tap to hear ${name}">
+  return html`<div class="relay relay-counter" data-say-joy role="button" tabindex="0" title="Tap to talk to ${name}">
     <div class="relay-head"><span class="portrait">${raw(PORTRAIT)}</span><span class="relay-name">Receptionist: ${name}</span></div>
     <div class="relay-box" aria-live="polite">${lines.map((l, i) => html`<p class="type" style="--i:${i}" data-line>&gt; ${l}</p>`)}</div>
     ${tail}
