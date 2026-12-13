@@ -1626,6 +1626,7 @@ function applyDefaultCategory() {
 function selectActiveTask(task) {
   state.selectedActiveTaskKey = taskKey(task);
   renderActive();
+  joyHere();
 }
 
 function closeActiveDetail() {
@@ -3865,6 +3866,7 @@ let currentTab = "active";
 
 function switchToTab(tab) {
   currentTab = tab;
+  queueMicrotask(joyHere);
   document.querySelectorAll(".tab-btn").forEach((b) => b.classList.toggle("active", b.dataset.tab === tab));
   el("#active-view").classList.toggle("hidden", tab !== "active");
   el("#tree-view").classList.toggle("hidden", tab !== "tree");
@@ -4175,3 +4177,41 @@ else if (savedUiState.showCategoryHeaders) state.sortMode = "category";
 if (savedUiState.tab && TAB_ORDER.includes(savedUiState.tab)) switchToTab(savedUiState.tab);
 
 loadData();
+
+// ---------- desktop Joy rides along (local only) ----------
+// When desktop Joy runs on this PC, she listens on 127.0.0.1 and answers only this site. The page tells
+// her which tab and task you're on (it stays on the PC) and goes where she sends it ("open my tax task").
+// Phones and the Android app never look for her.
+const JOY_LINK = "http://127.0.0.1:47321";
+const joyLink = { on: false, after: 0 };
+const pause = (ms) => new Promise((r) => setTimeout(r, ms));
+function joyHere() {
+  if (!joyLink.on) return;
+  const t = state.selectedActiveTaskKey ? state.tasks.find((x) => taskKey(x) === state.selectedActiveTaskKey) : null;
+  fetch(`${JOY_LINK}/here`, { method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ app: "tasks", view: currentTab, task: t ? { id: t.id, title: t.title } : null }) }).catch(() => {});
+}
+async function joyListen() {
+  for (;;) {
+    if (document.visibilityState !== "visible") { await pause(3000); continue; }
+    try {
+      const j = await (await fetch(`${JOY_LINK}/next?after=${joyLink.after}`)).json();
+      joyLink.after = j.seq ?? joyLink.after;
+      if (j.url && j.url.startsWith(`${location.origin}/tasks/`)) {
+        const [page, hash = ""] = j.url.split("#");
+        if (page === location.href.split("#")[0]) location.hash = hash; else location.assign(j.url);
+      }
+    } catch { await pause(30000); }
+  }
+}
+(async () => {
+  if (matchMedia("(pointer: coarse)").matches) return;
+  try {
+    const r = await fetch(`${JOY_LINK}/hello`, { signal: AbortSignal.timeout(1500) });
+    if (!r.ok) return;
+    joyLink.after = (await r.json()).seq || 0;
+    joyLink.on = true;
+    joyHere();
+    joyListen();
+  } catch { /* no desktop Joy here */ }
+})();
