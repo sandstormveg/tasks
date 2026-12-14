@@ -336,6 +336,14 @@
       "assist": false
     },
     {
+      "id": "print-cards-for-wavelength-mxmtxnzb",
+      "title": "print cards for wavelength",
+      "category": "Support",
+      "created": "2026-12-14",
+      "notes": "",
+      "assist": false
+    },
+    {
       "id": "tennis-mukrwp5p",
       "title": "Tennis",
       "category": "Support",
@@ -422,14 +430,6 @@
       "category": "Groceries",
       "created": "2026-12-13",
       "notes": ""
-    },
-    {
-      "id": "print-cards-for-wavelength-mxmtxnzb",
-      "title": "print cards for wavelength",
-      "category": "Support",
-      "created": "2026-12-14",
-      "notes": "",
-      "assist": false
     }
   ]
 }
