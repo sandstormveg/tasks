@@ -432,3 +432,21 @@ body.stamp .content { animation: stamp .9s ease-out; }
 
 /* Desktop Joy is on this PC (src/data/joybridge.js): she takes the receptionist's place. */
 .joy-desktop .relay-counter:not(.coach-counter) { display: none; }
+
+/* The Broker (14 Dec) */
+.broker-purse { display: flex; flex-direction: column; gap: 4px; border: 1px solid var(--amber); border-radius: 10px; padding: 14px 16px;
+  background: radial-gradient(ellipse at 20% 0%, rgba(255, 176, 0, .14), transparent 60%), var(--panel); margin-bottom: 14px; }
+.broker-purse .purse-num { font-size: 2.2rem; font-weight: bold; color: var(--amber); text-shadow: 0 0 14px rgba(255, 176, 0, .45); }
+.broker-purse .purse-unit { margin-left: 8px; letter-spacing: .12em; text-transform: uppercase; color: var(--muted); }
+.stall-head { letter-spacing: .08em; text-transform: uppercase; font-size: .9rem; }
+.ware { display: flex; align-items: center; gap: 12px; border: 1px solid var(--grid); border-radius: 10px; padding: 12px; margin: 8px 0;
+  background: linear-gradient(135deg, var(--panel-2), var(--panel)); transition: transform .15s, border-color .15s; }
+.ware:hover { transform: translateY(-2px); border-color: var(--amber); }
+.ware h4 { margin: 0 0 2px; } .ware-line { margin: 0; color: var(--muted); font-style: italic; font-size: .9rem; }
+.ware-seal { width: 42px; height: 42px; flex: none; border-radius: 50%; display: grid; place-items: center; font-size: 1.2rem;
+  background: radial-gradient(circle at 35% 30%, #c9483f, #6e1c1a); color: #ffe7c2; box-shadow: 0 2px 6px #0008, inset 0 0 0 3px #0003; }
+.ware-buy { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; text-align: right; }
+.ware-price { color: var(--amber); font-weight: bold; white-space: nowrap; }
+.ware-off { opacity: .6; } .ware-off:hover { transform: none; border-color: var(--grid); }
+.parcels p { margin: 4px 0; }
+@media (prefers-reduced-motion: reduce) { .ware, .ware:hover { transition: none; transform: none; } }

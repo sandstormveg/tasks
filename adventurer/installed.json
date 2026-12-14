@@ -1,5 +1,5 @@
 {
- "source": "sandstormveg/Adventurer@047b1eaf1ae1",
+ "source": "sandstormveg/Adventurer@3bf21f4fb0e5",
  "files": [
   "fonts/caveat-700.woff2",
   "fonts/caveat-OFL.txt",
@@ -23,6 +23,7 @@
   "src/app.js",
   "src/core/achievements.js",
   "src/core/balance.js",
+  "src/core/broker.js",
   "src/core/checkin.js",
   "src/core/coach.js",
   "src/core/endurance.js",
@@ -70,6 +71,7 @@
   "src/ui/relay.js",
   "src/ui/voice.js",
   "src/views/board.js",
+  "src/views/broker.js",
   "src/views/log.js",
   "src/views/settings.js",
   "src/views/showcase.js",
