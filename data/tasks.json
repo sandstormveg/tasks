@@ -336,6 +336,14 @@
       "assist": false
     },
     {
+      "id": "tennis-mukrwp5p",
+      "title": "Tennis",
+      "category": "Support",
+      "created": "2026-09-28",
+      "notes": "",
+      "assist": false
+    },
+    {
       "id": "sell-guitar-mujaqhxf",
       "title": "sell guitar",
       "category": "Support",
@@ -361,14 +369,6 @@
           "author": "gpt-6.2-sol — Joy-san Super Mode"
         }
       ]
-    },
-    {
-      "id": "tennis-mukrwp5p",
-      "title": "Tennis",
-      "category": "Support",
-      "created": "2026-09-28",
-      "notes": "",
-      "assist": false
     },
     {
       "id": "defensive-driving-course-book-in-mwy73yr4",
