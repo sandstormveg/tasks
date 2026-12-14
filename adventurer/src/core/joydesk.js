@@ -16,4 +16,4 @@ export function deskWanted(mode, date = new Date()) {
 }
 
 export const deskMode = (m) => (m in DESK_MODES ? m : "here");
-export const deskArt = (look) => `characters/joy/desk/${DESK_LOOKS.includes(look) ? look : "guild"}.webp`;
+export const deskArt = (look) => `icons/joy/desk/${DESK_LOOKS.includes(look) ? look : "guild"}.webp`;
