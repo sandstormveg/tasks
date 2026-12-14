@@ -384,7 +384,16 @@
       "category": "Support",
       "created": "2026-12-14",
       "notes": "",
-      "assist": false
+      "assist": false,
+      "noteItems": [
+        {
+          "id": "n-mxmtusbkcyyc",
+          "text": "Medication",
+          "done": false,
+          "created": "2026-12-14T05:23:48.320Z",
+          "updated": "2026-12-14T05:23:48.320Z"
+        }
+      ]
     }
   ]
 }
