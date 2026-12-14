@@ -5,7 +5,9 @@
 // turn-in with the proof it asks for (GPS check-in, camera-verified reps,
 // photo, journal day, or your word). Accepting puts it on the task list.
 
-import { joyHere } from "../data/joybridge.js";
+import { joyHere, joyOnDesktop, joyLook } from "../data/joybridge.js";
+import { joyDesk } from "../ui/joydesk.js";
+import { deskMode } from "../core/joydesk.js";
 import { html, sheet, toast, errorToast, promptSheet } from "../ui/dom.js";
 import { OPEN, DIFFICULTY, PROOF_LABEL, PROOFS, EXERCISES, boardOrder, newId, complete, payout, isOverdue } from "../core/quests.js";
 import { greet, seedOf, proofTip, stamped, filedRequest, inferredIntro, cheerAccept, cheerTurnIn, cheerLevel, sayAbandon, sayFailed, questPitch } from "../core/relay.js";
@@ -70,12 +72,15 @@ export async function mount(el, ctx, route, ui) {
       nudged = true;
       toast(ready.length === 1 ? `“${ready[0].title}” — its task is done in Tasks. Turn the quest in to claim the XP.` : `${ready.length} quests have their tasks done in Tasks. Turn them in to claim the XP.`, { timeout: 7000 });
     }
+    const deskLines = welcome ? welcome.lines : greet(board, { chattiness: s.chattiness });
     el.innerHTML = String(html`
+      ${joyOnDesktop() && deskMode(s.joyDesk) !== "off" ? joyDesk(s.relayName, joyLook(), deskLines, balanceTip(d)) : ""}
       ${s.relay ? (welcome
         ? relayCounter(s.relayName, welcome.lines, [html`<p class="muted small welcome-src">${welcome.source}</p>`, balanceTip(d)])
         : relayCounter(s.relayName, greet(board, { chattiness: s.chattiness }), balanceTip(d))) : ""}
       <div class="board-head">
-        <div class="rankline"><span class="rank-badge">${d.rank.id}</span><span>${d.rank.title}</span><span class="muted">Lv ${d.level.level} · ${d.xp} XP</span></div>
+        <div class="rankline"><span class="rank-badge">${d.rank.id}</span><span>${d.rank.title}</span><span class="muted">Lv ${d.level.level} · ${d.xp} XP</span>
+          <span class="xpbar" title="${d.level.into} / ${d.level.need} XP to Lv ${d.level.level + 1}"><i style="width:${Math.min(100, Math.round((d.level.into / (d.level.need || 1)) * 100))}%"></i></span></div>
         <div class="row wrap">
           ${Object.entries(FILTERS).map(([k, v]) => html`<button class="chip ${filter === k ? "on" : ""}" data-filter="${k}">${v}</button>`)}
         </div>

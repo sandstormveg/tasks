@@ -4,6 +4,7 @@
 // stored key; only the layout and grouping changed.
 
 import { html, toast, confirmSheet } from "../ui/dom.js";
+import { DESK_MODES, deskMode } from "../core/joydesk.js";
 import { workoutStatus } from "../ui/health.js";
 import { AGE_BANDS } from "../core/norms.js";
 import { primerEntries, sortPrimer } from "../core/primer.js";
@@ -153,6 +154,7 @@ export async function mount(el, ctx, route, ui) {
           <label class="check"><input type="checkbox" name="relay" ${s.relay ? "checked" : ""}> Show at the counter ${tip("Joy greets you at the Board and cheers when you accept or turn in a quest; tap her portrait to hush her.")}</label>
           <div class="grid2">
             <label class="field"><span>Name</span><input class="input" name="relayName" value="${s.relayName}" maxlength="24"></label>
+            <label class="field"><span>Joy's desk ${tip("When desktop Joy runs on this PC, she can step off the desktop and stand at the Guild's reception desk instead.")}</span><select class="input" name="joyDesk">${Object.entries(DESK_MODES).map(([k, v]) => html`<option value="${k}" ${deskMode(s.joyDesk) === k ? "selected" : ""}>${v}</option>`)}</select></label>
             <label class="field"><span>Chattiness</span><select class="input" name="chattiness">${["quiet", "normal", "chatty"].map((c) => html`<option ${s.chattiness === c ? "selected" : ""}>${c}</option>`)}</select></label>
           </div>
           ${voicePicker("joy", s, "The named voices are recorded with Piper, a free offline voice engine, and play from this site; speed and pitch apply to them too. With \"Device voice for lines without a Piper clip\" off (Advanced), a sentence they don't cover is skipped rather than said in another voice. Device voices: on Windows the \"Online (Natural)\" voices (Aria, Jenny) sound the most human; on iPhone, download an \"Enhanced\" voice in Settings › Accessibility › Spoken Content.")}
@@ -300,7 +302,7 @@ export async function mount(el, ctx, route, ui) {
     const [owner, repo] = String(f.repo || "").split("/").map((x) => x.trim());
     if (!owner || !repo) return toast("Repo should look like owner/name.", { error: true });
     ctx.store.setSettings({ owner, repo, folder: (f.folder || "quests").trim().replace(/^\/+|\/+$/g, "") || "quests",
-      relay: !!f.relay, relayName: (f.relayName || "Joy").trim().slice(0, 24) || "Joy", chattiness: f.chattiness, voice: !!f.voice, ...voiceOpts(f), ...coachOpts(f), autoSync: !!f.autoSync, trainingReminders: !!f.trainingReminders, theme: f.theme === "hall" ? "hall" : "", cardName: String(f.cardName || "").trim().slice(0, 40), cardStyle: cardStyle(f.cardStyle), journalNudge: !!f.journalNudge, autoCheckin, muteAll: !!f.muteAll });
+      relay: !!f.relay, relayName: (f.relayName || "Joy").trim().slice(0, 24) || "Joy", chattiness: f.chattiness, joyDesk: deskMode(f.joyDesk), voice: !!f.voice, ...voiceOpts(f), ...coachOpts(f), autoSync: !!f.autoSync, trainingReminders: !!f.trainingReminders, theme: f.theme === "hall" ? "hall" : "", cardName: String(f.cardName || "").trim().slice(0, 40), cardStyle: cardStyle(f.cardStyle), journalNudge: !!f.journalNudge, autoCheckin, muteAll: !!f.muteAll });
     if (f.token?.trim()) ctx.store.setSecrets({ githubToken: f.token.trim() });
     const prof = ctx.store.profile();
     if (prof.sex !== f.sex || (prof.ageBand || "") !== f.ageBand) ctx.store.setStats({ profile: { sex: f.sex, ageBand: f.ageBand || undefined } });

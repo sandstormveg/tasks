@@ -4,10 +4,31 @@
 // sends it. Phones and the Android app (coarse pointer) never look for her. No AI, nothing leaves the PC.
 
 const LINK = "http://127.0.0.1:47321";
-const state = { on: false, after: 0 };
+const state = { on: false, after: 0, look: "guild", atDesk: false, beat: null };
 const pause = (ms) => new Promise((r) => setTimeout(r, ms));
 
 export const joyOnDesktop = () => state.on;
+export const joyLook = () => state.look;
+export const joyAtDesk = () => state.atDesk;
+
+/** Joy at the Guild desk: while `wanted()` says so and the page is visible, tell desktop Joy every 30 s (she
+ *  steps off the desktop), and mark <body> so the desk shows. Hidden page or "no": she goes back. */
+export function joyDesk(wanted) {
+  if (!state.on || state.beat) return;
+  const tick = () => {
+    const at = document.visibilityState === "visible" && wanted();
+    if (at !== state.atDesk || at) {
+      fetch(`${LINK}/here`, { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ app: "guild", desk: at }) }).catch(() => {});
+    }
+    state.atDesk = at;
+    document.body.classList.toggle("joy-at-desk", at);
+  };
+  tick();
+  state.beat = setInterval(tick, 30000);
+  document.addEventListener("visibilitychange", tick);
+  addEventListener("pagehide", () => navigator.sendBeacon?.(`${LINK}/here`, new Blob([JSON.stringify({ app: "guild", desk: false })], { type: "text/plain" })));
+}
 
 export function joyHere(where) {
   if (!state.on) return;
@@ -35,7 +56,9 @@ export async function joyHello() {
   try {
     const r = await fetch(`${LINK}/hello`, { signal: AbortSignal.timeout(1500) });
     if (!r.ok) return false;
-    state.after = (await r.json()).seq || 0;
+    const hi = await r.json();
+    state.after = hi.seq || 0;
+    state.look = typeof hi.look === "string" ? hi.look : "guild";
     state.on = true;
     document.body.classList.add("joy-desktop");
     listen();

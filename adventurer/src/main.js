@@ -6,7 +6,8 @@
 import { createContext, loadHost } from "./app.js";
 import { $, $$, html, toast } from "./ui/dom.js";
 import { checkUpdate, installUpdate } from "./data/shell.js";
-import { joyHello, joyHere } from "./data/joybridge.js";
+import { joyHello, joyHere, joyDesk } from "./data/joybridge.js";
+import { deskWanted, deskMode } from "./core/joydesk.js";
 
 const VIEWS = {
   board: () => import("./views/board.js"),
@@ -73,7 +74,12 @@ async function boot() {
     }
   }
   addEventListener("hashchange", show);
-  joyHello().then((on) => on && joyHere({ view: route().name }));
+  joyHello().then((on) => {
+    if (!on) return;
+    joyHere({ view: route().name });
+    joyDesk(() => deskWanted(deskMode(ctx.settings().joyDesk)));
+    show();   // redraw so the board can put her at the desk
+  });
   swipeTabs();
   await show();
 

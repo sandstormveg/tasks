@@ -30,6 +30,7 @@ export const DEFAULTS = {
   folder: "quests",
   relay: true,
   relayName: "Joy",
+  joyDesk: "here",
   voicePack: "cori",
   chattiness: "normal",
   voice: false,
