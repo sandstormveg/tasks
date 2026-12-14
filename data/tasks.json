@@ -344,6 +344,44 @@
       "assist": false
     },
     {
+      "id": "recurring-tasks-mxmtuee9",
+      "title": "Recurring tasks:",
+      "category": "Support",
+      "created": "2026-12-14",
+      "notes": "",
+      "assist": false,
+      "noteItems": [
+        {
+          "id": "n-mxmtusbkcyyc",
+          "text": "Medication sort",
+          "done": false,
+          "created": "2026-12-14T05:23:48.320Z",
+          "updated": "2026-12-14T05:23:54.822Z"
+        },
+        {
+          "id": "n-mxmtv2w2igtr",
+          "text": "water plants",
+          "done": false,
+          "created": "2026-12-14T05:24:02.018Z",
+          "updated": "2026-12-14T05:24:02.018Z"
+        },
+        {
+          "id": "n-mxmtvls9dmyg",
+          "text": "grocery shopping",
+          "done": false,
+          "created": "2026-12-14T05:24:26.505Z",
+          "updated": "2026-12-14T05:24:26.505Z"
+        },
+        {
+          "id": "n-mxmtwb8d9jw7",
+          "text": "Organise home",
+          "done": false,
+          "created": "2026-12-14T05:24:59.485Z",
+          "updated": "2026-12-14T05:24:59.485Z"
+        }
+      ]
+    },
+    {
       "id": "tennis-mukrwp5p",
       "title": "Tennis",
       "category": "Support",
@@ -385,44 +423,6 @@
       "created": "2026-11-26",
       "notes": "",
       "assist": false
-    },
-    {
-      "id": "recurring-tasks-mxmtuee9",
-      "title": "Recurring tasks:",
-      "category": "Support",
-      "created": "2026-12-14",
-      "notes": "",
-      "assist": false,
-      "noteItems": [
-        {
-          "id": "n-mxmtusbkcyyc",
-          "text": "Medication sort",
-          "done": false,
-          "created": "2026-12-14T05:23:48.320Z",
-          "updated": "2026-12-14T05:23:54.822Z"
-        },
-        {
-          "id": "n-mxmtv2w2igtr",
-          "text": "water plants",
-          "done": false,
-          "created": "2026-12-14T05:24:02.018Z",
-          "updated": "2026-12-14T05:24:02.018Z"
-        },
-        {
-          "id": "n-mxmtvls9dmyg",
-          "text": "grocery shopping",
-          "done": false,
-          "created": "2026-12-14T05:24:26.505Z",
-          "updated": "2026-12-14T05:24:26.505Z"
-        },
-        {
-          "id": "n-mxmtwb8d9jw7",
-          "text": "Organise home",
-          "done": false,
-          "created": "2026-12-14T05:24:59.485Z",
-          "updated": "2026-12-14T05:24:59.485Z"
-        }
-      ]
     },
     {
       "id": "up-and-go-gx24",
