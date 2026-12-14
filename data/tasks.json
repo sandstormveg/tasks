@@ -430,6 +430,14 @@
       "category": "Groceries",
       "created": "2026-12-13",
       "notes": ""
+    },
+    {
+      "id": "fix-fountain-mxmu9zmf",
+      "title": "Fix fountain",
+      "category": "Support",
+      "created": "2026-12-14",
+      "notes": "",
+      "assist": false
     }
   ]
 }
