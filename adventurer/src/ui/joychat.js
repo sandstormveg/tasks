@@ -4,6 +4,7 @@
 import { sheet, raw, escapeHtml, errorToast } from "./dom.js";
 import { QuestRemote } from "../data/github.js";
 import { visibleItems } from "../core/joyinbox.js";
+import { receiptLine, receiptChanged } from "../core/joyreceipt.js";
 
 const FACE = (n) => `icons/joy/${n}.webp`;
 const TALK = ["talk", "talk-wide", "calm", "talk", "oh", "calm"];
@@ -22,7 +23,9 @@ function suggestions(items) {
 
 function bubbles(asks, name) {
   if (!asks.length) return `<p class="small muted">No messages yet. Say hello.</p>`;
-  return asks.map((a) => `<div class="jc-me">${escapeHtml(a.text)}</div>` + (a.status === "answered"
+  return asks.map((a) => `<div class="jc-me">${escapeHtml(a.text)}</div>` +
+    (receiptLine(a.receipt) ? `<div class="jc-receipt small muted">${escapeHtml(receiptLine(a.receipt))}</div>` : "") +
+    (a.status === "answered"
     ? `<div class="jc-joy"><b>${escapeHtml(name)}:</b> ${escapeHtml(a.answer || "")}</div>`
     : `<div class="jc-joy jc-wait"><b>${escapeHtml(name)}:</b> …</div>`)).join("");
 }
@@ -64,6 +67,7 @@ export async function openJoyChat(ctx) {
             if (a.status === "answered") continue;
             const got = await remote.readJoyAsk(`${a.id}.json`);
             if (got?.status === "answered") { asks[i] = got; draw(); talk(got.answer || ""); }
+            else if (got && receiptChanged(a, got)) { asks[i] = got; draw(); }
           }
           status.textContent = waiting() ? `${name} is thinking (she answers from the om PC).` : `${name} is at the counter.`;
           if (waiting()) face("smile-closed");
