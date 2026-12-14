@@ -192,14 +192,6 @@
       "parentId": "go-to-kmart-mxlluxtj"
     },
     {
-      "id": "tennis-mukrwp5p",
-      "title": "Tennis",
-      "category": "Support",
-      "created": "2026-09-28",
-      "notes": "",
-      "assist": false
-    },
-    {
       "id": "rice-cooker-muku4zkz",
       "title": "Rice cooker",
       "category": "Support",
@@ -361,6 +353,14 @@
           "author": "gpt-6.2-sol — Joy-san Super Mode"
         }
       ]
+    },
+    {
+      "id": "tennis-mukrwp5p",
+      "title": "Tennis",
+      "category": "Support",
+      "created": "2026-09-28",
+      "notes": "",
+      "assist": false
     },
     {
       "id": "go-to-kmart-mxlluxtj",
