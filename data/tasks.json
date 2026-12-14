@@ -151,6 +151,15 @@
       ]
     },
     {
+      "id": "get-filling-at-dentist-muq9r36m",
+      "title": "get filling at dentist",
+      "category": "Support",
+      "created": "2026-10-02",
+      "notes": "",
+      "assist": false,
+      "questNominated": true
+    },
+    {
       "id": "buy-a-new-microwave-mui7c03v",
       "title": "buy a new microwave",
       "category": "Support",
@@ -267,15 +276,6 @@
           "updated": "2026-11-07T04:12:01.144Z"
         }
       ]
-    },
-    {
-      "id": "get-filling-at-dentist-muq9r36m",
-      "title": "get filling at dentist",
-      "category": "Support",
-      "created": "2026-10-02",
-      "notes": "",
-      "assist": false,
-      "questNominated": true
     },
     {
       "id": "book-dentist-mwsrcapx",
