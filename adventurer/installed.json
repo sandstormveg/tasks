@@ -1,5 +1,5 @@
 {
- "source": "sandstormveg/Adventurer@3bf21f4fb0e5",
+ "source": "sandstormveg/Adventurer@2950bd1e25c4",
  "files": [
   "fonts/caveat-700.woff2",
   "fonts/caveat-OFL.txt",
@@ -31,6 +31,7 @@
   "src/core/geo.js",
   "src/core/grades.js",
   "src/core/journalquest.js",
+  "src/core/joydesk.js",
   "src/core/joyinbox.js",
   "src/core/joyreceipt.js",
   "src/core/norms.js",
@@ -66,6 +67,7 @@
   "src/ui/health.js",
   "src/ui/jog.js",
   "src/ui/joychat.js",
+  "src/ui/joydesk.js",
   "src/ui/moments.js",
   "src/ui/questmap.js",
   "src/ui/relay.js",

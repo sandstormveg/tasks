@@ -450,3 +450,37 @@ body.stamp .content { animation: stamp .9s ease-out; }
 .ware-off { opacity: .6; } .ware-off:hover { transform: none; border-color: var(--grid); }
 .parcels p { margin: 4px 0; }
 @media (prefers-reduced-motion: reduce) { .ware, .ware:hover { transition: none; transform: none; } }
+
+/* XP to the next level, under the rank line (14 Dec) */
+.xpbar { flex: 1 1 140px; max-width: 260px; height: 7px; border-radius: 99px; background: var(--panel-2); border: 1px solid var(--grid); overflow: hidden; }
+.xpbar i { display: block; height: 100%; background: linear-gradient(90deg, var(--accent-2), var(--amber)); box-shadow: 0 0 8px var(--amber); }
+
+/* Joy at the Guild desk (14 Dec): desktop only, when desktop Joy has stepped over (body.joy-at-desk) */
+.joy-desk { display: none; }
+.joy-at-desk .joy-desk { display: grid; grid-template-columns: minmax(170px, 230px) 1fr; align-items: end; position: relative; min-height: 300px;
+  margin: 0 0 16px; border: 1px solid var(--border); border-radius: 14px; overflow: hidden; cursor: pointer;
+  background: radial-gradient(ellipse at 12% 18%, rgba(255, 200, 110, .28), transparent 45%), linear-gradient(180deg, #2c2034, #1d1520 70%); }
+.desk-back { position: absolute; inset: 0; pointer-events: none; }
+.desk-lamp { position: absolute; left: 22px; top: 18px; width: 26px; height: 26px; border-radius: 50%; background: radial-gradient(circle, #ffe2a6, #e0a040 55%, transparent 70%);
+  box-shadow: 0 0 40px 14px rgba(255, 190, 90, .35); animation: lamp 4s ease-in-out infinite; }
+.desk-board { position: absolute; right: 18px; top: 16px; width: 34%; height: 46%; border-radius: 6px; opacity: .7;
+  background: repeating-linear-gradient(45deg, #7a5233 0 6px, #6a462b 6px 12px); box-shadow: inset 0 0 0 4px #3b2717, 0 4px 10px #0007; }
+.desk-joy { position: relative; z-index: 1; height: 330px; width: auto; max-width: 100%; justify-self: center; margin-bottom: -40px;
+  filter: drop-shadow(0 8px 10px rgba(0, 0, 0, .55)); transform-origin: 50% 100%; animation: breathe 5s ease-in-out infinite; }
+.desk-say { position: relative; z-index: 3; align-self: start; margin: 26px 22px 100px 4px; padding: 10px 14px; border-radius: 12px;
+  background: #fff3d6; color: #2b2118; box-shadow: 0 6px 16px #0008; font-size: .95rem; }
+.desk-say::before { content: ""; position: absolute; left: -9px; top: 22px; border: 9px solid transparent; border-left: 0; border-right-color: #fff3d6; }
+.desk-say p { margin: 4px 0; } .desk-say .muted { color: #6b5a44; }
+.desk-name { display: block; font-size: .72rem; letter-spacing: .12em; text-transform: uppercase; color: #8a5a2a; }
+.desk-counter { position: absolute; z-index: 2; left: 0; right: 0; bottom: 0; height: 86px;
+  background: repeating-linear-gradient(90deg, rgba(0, 0, 0, .07) 0 2px, transparent 2px 17px, rgba(255, 255, 255, .03) 17px 18px, transparent 18px 41px),
+    linear-gradient(180deg, #e6c36a 0 3px, #8a5a32 3px 9px, #6b4428 9px, #4a2e1a 65%, #3a2414); box-shadow: 0 -6px 14px rgba(0, 0, 0, .45); }
+.desk-bell { position: absolute; right: 26%; top: -14px; width: 26px; height: 14px; border-radius: 14px 14px 2px 2px; background: radial-gradient(circle at 40% 30%, #fff2c0, #c99a3a 60%, #7a5a1a); }
+.desk-ledger { position: absolute; right: 8%; top: -8px; width: 70px; height: 10px; border-radius: 2px; background: #efe0bf; box-shadow: 0 2px 3px #0008, inset 0 -2px 0 #b9a27a; transform: rotate(-3deg); }
+.joy-desk:hover .desk-joy { filter: drop-shadow(0 8px 10px rgba(0, 0, 0, .55)) brightness(1.06); }
+@keyframes breathe { 0%, 100% { transform: translateY(0) scale(1); } 50% { transform: translateY(-1px) scale(1.008); } }
+@keyframes lamp { 0%, 100% { opacity: 1; } 47% { opacity: .9; } 50% { opacity: .97; } }
+@media (prefers-reduced-motion: reduce) { .desk-joy, .desk-lamp { animation: none; } }
+.desk-board::before, .desk-board::after { content: ""; position: absolute; background: #f3e2bb; box-shadow: 0 2px 3px #0008; }
+.desk-board::before { left: 14%; top: 16%; width: 26%; height: 52%; transform: rotate(-4deg); }
+.desk-board::after { right: 16%; top: 22%; width: 30%; height: 40%; transform: rotate(3deg); background: #e9d5ad; }
