@@ -12,6 +12,7 @@ const VIEWS = {
   board: () => import("./views/board.js"),
   train: () => import("./views/train.js"),
   stats: () => import("./views/stats.js"),
+  broker: () => import("./views/broker.js"),
   log: () => import("./views/log.js"),
   settings: () => import("./views/settings.js"),
 };

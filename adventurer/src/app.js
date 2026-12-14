@@ -21,6 +21,7 @@ import { skillStats } from "./core/skills.js";
 import { cabinet } from "./core/achievements.js";
 import { taskIdFor, GUILD_CATEGORY } from "./core/tasklink.js";
 import { gradeOf, trainingPlan } from "./core/grades.js";
+import { parseLedger, parseStall, ownedIds, deliveredIds, wallet, canBuy, spendRow, appendRow } from "./core/broker.js";
 
 export const DEFAULTS = {
   owner: "sandstormveg",
@@ -198,6 +199,37 @@ export function createContext(host) {
       store.persist();
       store.emit({ op: "primer" });
       return res;
+    },
+    /** The Broker's stall and wallet, read fresh from tasks-data (no AI). */
+    async broker() {
+      const { token } = ctx.token();
+      if (!token) return { needsToken: true };
+      const s = ctx.settings();
+      const remote = new QuestRemote({ token, owner: s.owner, repo: s.repo, folder: s.folder });
+      const f = await remote.brokerFiles();
+      const rows = parseLedger(f.ledger.text);
+      const lifetime = ctx.derived().xp;
+      return { stall: parseStall(f.stall), owned: ownedIds(f.owned), delivered: deliveredIds(f.parcels), rows, lifetime,
+        purse: wallet(lifetime, rows) };
+    },
+    /** Spend XP on one ware: appends one line to ledger/xp_spent.jsonl, after checking again against the fresh ledger. */
+    async buy(ware) {
+      const { token } = ctx.token();
+      if (!token) throw new Error("No GitHub token yet: add one in Settings > Access/Key.");
+      const s = ctx.settings();
+      const remote = new QuestRemote({ token, owner: s.owner, repo: s.repo, folder: s.folder });
+      const lifetime = ctx.derived().xp;
+      const rand = Math.random().toString(36).slice(2, 6).padEnd(4, "0");
+      const row = spendRow(ware, ctx.now(), rand);
+      let refused = "";
+      await remote.appendSpend((text) => {
+        const rows = parseLedger(text);
+        const ok = canBuy(ware, { purse: wallet(lifetime, rows), rows });
+        if (!ok.ok) { refused = ok.why; return text; }
+        return appendRow(text, row);
+      }, `Broker: ${ware.name} for ${ware.xp} XP (Guild app)`).catch((e) => { if (!refused) throw e; });
+      if (refused) throw new Error(refused === "Bought" ? "Already bought." : refused);
+      return row;
     },
     /** Today's phone steps to quests/steps.json (Train only, throttled there). */
     async saveSteps(date, steps) {

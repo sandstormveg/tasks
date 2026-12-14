@@ -10,6 +10,8 @@
 // front matter of new sources, never anything outside research/. Of the journal, only journal/activity.json
 // (entry counts per day) is read, for the daily Journal quest; entries themselves never are.
 // Messages to Joy: new asks in guild-log/asks/. Joy's suggestions: joy-inbox/, decide pending ones only.
+// The Broker: reads broker/stall.json, anotherworld/owned.json, ledger/parcels.json and ledger/xp_spent.jsonl,
+// and only ever appends a line to ledger/xp_spent.jsonl (never rewrites or removes one).
 
 import { INBOX_NAME, decideItem } from "../core/joyinbox.js";
 
@@ -114,6 +116,33 @@ export class QuestRemote {
       body: JSON.stringify({ message, content: b64.enc(text), sha }),
     });
     return r.content.sha;
+  }
+
+  /** The Broker's four files (any may be missing): {stall, owned, parcels, ledger: {text, sha}}. */
+  async brokerFiles() {
+    const json = async (path) => { const got = await this.readAny(path); try { return got ? JSON.parse(got.text) : null; } catch { return null; } };
+    const [stall, owned, parcels, ledger] = await Promise.all([json("broker/stall.json"), json("anotherworld/owned.json"),
+      json("ledger/parcels.json"), this.readAny("ledger/xp_spent.jsonl")]);
+    return { stall, owned, parcels, ledger: ledger || { text: "", sha: null } };
+  }
+
+  /** Append one spend line to ledger/xp_spent.jsonl. `next(text)` returns the new text, which must start with
+   *  the old text exactly: the app can only add. On "changed elsewhere" it re-reads once and tries again. */
+  async appendSpend(next, message) {
+    const path = "ledger/xp_spent.jsonl";
+    for (let tries = 0; ; tries++) {
+      const got = await this.readAny(path);
+      const before = got?.text || "", after = next(before);
+      if (!after.startsWith(before) || after === before) throw new GitHubError("The ledger can only be appended to.", 400);
+      try {
+        const r = await this.req(`/repos/${this.owner}/${this.repo}/contents/${path}`, {
+          method: "PUT", body: JSON.stringify({ message, content: b64.enc(after), ...(got?.sha ? { sha: got.sha } : {}) }),
+        });
+        return { text: after, sha: r.content.sha };
+      } catch (e) {
+        if (tries || !(e instanceof GitHubError) || ![409, 422].includes(e.status)) throw e;
+      }
+    }
   }
 
   /** The journal's Primer feed: the app may only retire a line, never touch themes or delete. */
