@@ -1,5 +1,5 @@
 {
- "version": "d2857a3dd3a1",
+ "version": "2e4832f4f625",
  "files": [
   "./",
   "fonts/caveat-700.woff2",
@@ -32,6 +32,7 @@
   "src/core/grades.js",
   "src/core/journalquest.js",
   "src/core/joyinbox.js",
+  "src/core/joyreceipt.js",
   "src/core/norms.js",
   "src/core/notices.js",
   "src/core/objectives.js",

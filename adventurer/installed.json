@@ -1,5 +1,5 @@
 {
- "source": "sandstormveg/Adventurer@21b4d1e2adcf",
+ "source": "sandstormveg/Adventurer@047b1eaf1ae1",
  "files": [
   "fonts/caveat-700.woff2",
   "fonts/caveat-OFL.txt",
@@ -31,6 +31,7 @@
   "src/core/grades.js",
   "src/core/journalquest.js",
   "src/core/joyinbox.js",
+  "src/core/joyreceipt.js",
   "src/core/norms.js",
   "src/core/notices.js",
   "src/core/objectives.js",
