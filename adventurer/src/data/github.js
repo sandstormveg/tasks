@@ -12,6 +12,7 @@
 // Messages to Joy: new asks in guild-log/asks/. Joy's suggestions: joy-inbox/, decide pending ones only.
 // The Broker: reads broker/stall.json, anotherworld/owned.json, ledger/parcels.json and ledger/xp_spent.jsonl,
 // and only ever appends a line to ledger/xp_spent.jsonl (never rewrites or removes one).
+// The Rift Cache: reads rift/cache.json, ledger/parcels.json, anotherworld/curios.json; only appends to rift/actions.jsonl.
 
 import { INBOX_NAME, decideItem } from "../core/joyinbox.js";
 
@@ -129,11 +130,24 @@ export class QuestRemote {
   /** Append one spend line to ledger/xp_spent.jsonl. `next(text)` returns the new text, which must start with
    *  the old text exactly: the app can only add. On "changed elsewhere" it re-reads once and tries again. */
   async appendSpend(next, message) {
-    const path = "ledger/xp_spent.jsonl";
+    return this.appendLines("ledger/xp_spent.jsonl", next, message);
+  }
+
+  /** The Rift Cache's files (any may be missing): {cache, parcels, curios, actions: {text, sha}}. */
+  async riftFiles() {
+    const json = async (path) => { const got = await this.readAny(path); try { return got ? JSON.parse(got.text) : null; } catch { return null; } };
+    const [cache, parcels, curios, actions] = await Promise.all([json("rift/cache.json"), json("ledger/parcels.json"),
+      json("anotherworld/curios.json"), this.readAny("rift/actions.jsonl")]);
+    return { cache, parcels, curios, actions: actions || { text: "", sha: null } };
+  }
+
+  /** Append-only writes, for the two line files the app may add to: the XP ledger and the Rift actions. */
+  async appendLines(path, next, message) {
+    if (!["ledger/xp_spent.jsonl", "rift/actions.jsonl"].includes(path)) throw new GitHubError("Only the ledger and the Rift actions can be appended to.", 400);
     for (let tries = 0; ; tries++) {
       const got = await this.readAny(path);
       const before = got?.text || "", after = next(before);
-      if (!after.startsWith(before) || after === before) throw new GitHubError("The ledger can only be appended to.", 400);
+      if (!after.startsWith(before) || after === before) throw new GitHubError("This file can only be appended to.", 400);
       try {
         const r = await this.req(`/repos/${this.owner}/${this.repo}/contents/${path}`, {
           method: "PUT", body: JSON.stringify({ message, content: b64.enc(after), ...(got?.sha ? { sha: got.sha } : {}) }),
