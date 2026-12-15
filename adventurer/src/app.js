@@ -5,6 +5,7 @@
 // not by XP. XP still sets your level.
 
 import { Store, sync, writeSteps, writePrimerSwitchOff } from "./data/store.js";
+import { parseCache, parseActions, riftState, actionRow, appendAction } from "./core/rift.js";
 import { QuestRemote } from "./data/github.js";
 import { health, readDelta } from "./data/health.js";
 import { takeHits, setTargets } from "./data/checkin.js";
@@ -230,6 +231,28 @@ export function createContext(host) {
         return appendRow(text, row);
       }, `Broker: ${ware.name} for ${ware.xp} XP (Guild app)`).catch((e) => { if (!refused) throw e; });
       if (refused) throw new Error(refused === "Bought" ? "Already bought." : refused);
+      return row;
+    },
+    /** The Rift Cache, read fresh from tasks-data (no AI): {cache, state} or null when there's no cache. */
+    async rift() {
+      const { token } = ctx.token();
+      if (!token) return null;
+      const s = ctx.settings();
+      const remote = new QuestRemote({ token, owner: s.owner, repo: s.repo, folder: s.folder });
+      const f = await remote.riftFiles();
+      const cache = parseCache(f.cache);
+      return cache ? { cache, state: riftState(cache, parseActions(f.actions.text), f.parcels, f.curios) } : null;
+    },
+    /** Take one Rift action (open | save | send): appends one line to rift/actions.jsonl, once per action. */
+    async riftAct(action, cache) {
+      const { token } = ctx.token();
+      if (!token) throw new Error("No GitHub token yet: add one in Settings > Access/Key.");
+      const s = ctx.settings();
+      const remote = new QuestRemote({ token, owner: s.owner, repo: s.repo, folder: s.folder });
+      const rand = Math.random().toString(36).slice(2, 6).padEnd(4, "0");
+      const row = actionRow(action, cache, ctx.now(), rand);
+      await remote.appendLines("rift/actions.jsonl", (text) => appendAction(text, row), `Rift: ${action} ${cache.id} (Guild app)`)
+        .catch((e) => { if (!/only be appended/.test(e.message)) throw e; });   // already taken: nothing to add
       return row;
     },
     /** Today's phone steps to quests/steps.json (Train only, throttled there). */

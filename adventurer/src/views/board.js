@@ -7,6 +7,7 @@
 
 import { joyHere, joyOnDesktop, joyLook } from "../data/joybridge.js";
 import { joyDesk } from "../ui/joydesk.js";
+import { riftHero, fillRift } from "../ui/rift.js";
 import { deskMode } from "../core/joydesk.js";
 import { html, sheet, toast, errorToast, promptSheet } from "../ui/dom.js";
 import { OPEN, DIFFICULTY, PROOF_LABEL, PROOFS, EXERCISES, boardOrder, newId, complete, payout, isOverdue } from "../core/quests.js";
@@ -75,6 +76,7 @@ export async function mount(el, ctx, route, ui) {
     const deskLines = welcome ? welcome.lines : greet(board, { chattiness: s.chattiness });
     el.innerHTML = String(html`
       ${joyOnDesktop() && deskMode(s.joyDesk) !== "off" ? joyDesk(s.relayName, joyLook(), deskLines, balanceTip(d)) : ""}
+      ${filter === "open" ? riftHero(s.theme === "hall") : ""}
       ${s.relay ? (welcome
         ? relayCounter(s.relayName, welcome.lines, [html`<p class="muted small welcome-src">${welcome.source}</p>`, balanceTip(d)])
         : relayCounter(s.relayName, greet(board, { chattiness: s.chattiness }), balanceTip(d))) : ""}
@@ -101,6 +103,7 @@ export async function mount(el, ctx, route, ui) {
           ${posted.length ? html`<div class="notes">${posted.map(note)}</div>` : html`<p class="cork-empty">Nothing pinned. Scout nearby, file a request, or wait for the guild master's next pass.</p>`}
         </section>`}
       ${anotherWorld(ctx)}`);
+    if (filter === "open") fillRift(el, ctx);
     // Joy's nudge toward the attribute furthest behind on the radar (core/balance.js).
     function balanceTip(d) {
       const today = ctx.today(), all = ctx.quests();

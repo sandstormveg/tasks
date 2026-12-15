@@ -1,5 +1,5 @@
 {
- "version": "cdf3e097fc92",
+ "version": "0bcb065687de",
  "files": [
   "./",
   "fonts/caveat-700.woff2",
@@ -8,6 +8,7 @@
   "fonts/im-fell-english-sc.woff2",
   "fonts/press-start-2p-OFL.txt",
   "fonts/press-start-2p.woff2",
+  "icons/hall/reception.webp",
   "icons/icon.svg",
   "icons/joy/calm.webp",
   "icons/joy/desk/afterhours.webp",
@@ -48,6 +49,7 @@
   "src/core/quests.js",
   "src/core/relay.js",
   "src/core/reps.js",
+  "src/core/rift.js",
   "src/core/scout.js",
   "src/core/sha256.js",
   "src/core/skills.js",
@@ -77,6 +79,7 @@
   "src/ui/moments.js",
   "src/ui/questmap.js",
   "src/ui/relay.js",
+  "src/ui/rift.js",
   "src/ui/voice.js",
   "src/views/board.js",
   "src/views/broker.js",

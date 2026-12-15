@@ -3,10 +3,11 @@
 // Each ware's one-line reason comes from the weekly stall file (the guild master writes it from totals only).
 
 import { html, toast, confirmSheet } from "../ui/dom.js";
+import { curiosShelf } from "../ui/rift.js";
 import { canBuy, parcelState } from "../core/broker.js";
 
 export async function mount(el, ctx, route, ui) {
-  let state = null, busy = false, error = "";
+  let state = null, busy = false, error = "", rift = null;
   const draw = () => {
     if (!state) { el.innerHTML = String(html`<h2 class="view-title">⚖ The Broker</h2><p class="muted">Opening the stall…</p>`); return; }
     if (state.needsToken) {
@@ -34,9 +35,11 @@ export async function mount(el, ctx, route, ui) {
         }) : html`<p class="muted">The stall is empty this week.</p>`}
       </section>
       ${mine.length ? html`<section class="parcels"><h3>Your purchases</h3>${mine.slice(-8).reverse().map((r) => html`<p class="small">
-        <b>${r.note || r.ware}</b> · ${r.xp} XP · <span class="muted">${parcelState(r, delivered)}</span></p>`)}</section>` : ""}`);
+        <b>${r.note || r.ware}</b> · ${r.xp} XP · <span class="muted">${parcelState(r, delivered)}</span></p>`)}</section>` : ""}
+      ${curiosShelf(rift)}`);
   };
   const load = async () => {
+    ctx.rift().then((r) => { rift = r; if (state) draw(); }).catch(() => {});
     try { state = await ctx.broker(); error = ""; } catch (e) { error = e.message || String(e); state = state || { stall: { wares: [] }, owned: new Set(), rows: [], purse: 0, lifetime: 0, delivered: new Set() }; }
     draw();
   };
