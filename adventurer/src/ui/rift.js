@@ -24,7 +24,7 @@ export async function fillRift(el, ctx, { fresh = false } = {}) {
   const glint = el.querySelector("[data-rift-glint]"), clue = el.querySelector("[data-rift-clue]");
   if (!r || !clue) return;
   const st = r.state;
-  if (glint) glint.outerHTML = String(st.opened ? "" : html`<button class="rift-glint" data-rift aria-label="Something glints on the counter: open the Rift Cache"></button>`);
+  if (glint) glint.outerHTML = String(st.opened ? html`<span class="rift-spent" aria-hidden="true"></span>` : html`<button class="rift-glint" data-rift aria-label="Something glints on the counter: open the Rift Cache"></button>`);
   clue.innerHTML = String(st.opened
     ? html`<button class="rift-clue opened" data-rift><span class="rift-mark">◈</span> ${r.cache.reward.title}<span class="muted small"> · ${curioLine(st) || "Saved in the Guild"}</span></button>`
     : html`<button class="rift-clue" data-rift>${r.cache.clue}</button>`);

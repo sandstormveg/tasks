@@ -58,6 +58,7 @@ export function mountJoyChat(root, ctx) {
   let asks = memo?.asks || [];
   let inbox = memo?.inbox || [];
   let timer = 0;
+  let misses = 0;   // a phone drops the odd request; only say so after two in a row
   const log = root.querySelector("[data-log]");
   const status = root.querySelector("[data-status]");
   const box = root.querySelector("[data-inbox]");
@@ -84,7 +85,14 @@ export function mountJoyChat(root, ctx) {
       }
       remember();
       say();
-    } catch (err) { status.textContent = `Couldn't check for answers: ${err.message}`; }
+      misses = 0;
+    } catch (err) {
+      misses += 1;
+      if (misses > 1) status.textContent = `Couldn't check for answers (${err.message}). Trying again.`;
+      clearTimeout(timer);
+      if (root.isConnected) timer = setTimeout(poll, misses > 1 ? POLL_MS : 4000);
+      return;
+    }
     schedule();
   }
 
