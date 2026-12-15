@@ -141,7 +141,6 @@ a { color: var(--accent-2); }
 .relay-box { padding: 0 12px 10px 64px; font-size: .9rem; }
 .relay-box p { margin: 2px 0; }
 .welcome-src { margin: 0; padding: 0 12px 10px 64px; }
-.relay-counter { cursor: pointer; }
 .relay-counter .joy-tip { margin: 0 10px 10px; }
 .relay-counter.coach-counter .relay-box { padding-left: 64px; }
 #content.swipe-in-left { animation: swipe-l .22s ease-out; }
@@ -429,6 +428,16 @@ body.stamp .content { animation: stamp .9s ease-out; }
 .jc-sug-foot { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 6px; }
 .jc-form { display: flex; gap: 8px; width: 100%; align-items: flex-end; }
 .jc-form textarea { flex: 1; resize: none; }
+/* The chat inside Joy's counter (terminal look by default; the Guild Hall theme restyles it in hall.css). */
+.jc-inline { margin: 0 10px 10px; padding-top: 10px; border-top: 1px dashed var(--amber); display: flex; flex-direction: column; gap: 8px; }
+.jc-inline .jc-log { max-height: 34vh; }
+.jc-inline .jc-log:empty, .jc-inline .jc-inbox:empty { display: none; }
+.jc-inline .jc-inbox { margin-bottom: 0; }
+.jc-inline .jc-status { margin: 0; }
+.jc-inline .jc-me, .jc-inline .jc-joy { border-radius: 2px; font-family: var(--mono, monospace); font-size: .92rem; }
+.jc-inline .jc-me::before { content: "> "; color: var(--amber); }
+.jc-inline textarea { min-height: 2.4em; font-family: var(--mono, monospace); }
+.joy-desk .jc-inline { margin: 8px 0 0; }
 
 /* Desktop Joy is on this PC (src/data/joybridge.js): she takes the receptionist's place. */
 .joy-desktop .relay-counter:not(.coach-counter) { display: none; }

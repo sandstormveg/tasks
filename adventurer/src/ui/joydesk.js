@@ -5,7 +5,7 @@ import { html } from "./dom.js";
 import { deskArt } from "../core/joydesk.js";
 
 export function joyDesk(name, look, lines, tail = "") {
-  return html`<section class="joy-desk" data-say-joy role="button" tabindex="0" title="Tap to talk to ${name}" aria-label="${name} at the reception desk">
+  return html`<section class="joy-desk" aria-label="${name} at the reception desk">
     <div class="desk-back" aria-hidden="true"><span class="desk-lamp"></span><span class="desk-board"></span></div>
     <img class="desk-joy" src="${deskArt(look)}" alt="" loading="lazy" decoding="async">
     <div class="desk-say"><span class="desk-name">${name} · at the desk</span>

@@ -1,6 +1,6 @@
 // Joy's counter: a small CRT portrait and a speech box. The portrait is an
 // original synthetic clerk drawn in SVG (scanlines and flicker in CSS, which
-// stop under reduced motion). She blinks and bobs; her mouth moves while the voice talks. Tap her box and she says it.
+// stop under reduced motion). She blinks and bobs; her mouth moves while the voice talks. Her chat sits inside the box (src/ui/joychat.js).
 
 import { html, raw } from "./dom.js";
 
@@ -21,7 +21,7 @@ export function relayBubble(name, line) {
 }
 
 export function relayCounter(name, lines, tail = "") {
-  return html`<div class="relay relay-counter" data-say-joy role="button" tabindex="0" title="Tap to talk to ${name}">
+  return html`<div class="relay relay-counter">
     <div class="relay-head"><span class="portrait">${raw(PORTRAIT)}</span><span class="relay-name">Receptionist: ${name}</span></div>
     <div class="relay-box" aria-live="polite">${lines.map((l, i) => html`<p class="type" style="--i:${i}" data-line>&gt; ${l}</p>`)}</div>
     ${tail}

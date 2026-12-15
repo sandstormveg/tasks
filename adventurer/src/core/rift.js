@@ -32,8 +32,10 @@ export function riftState(cache, rows, parcels, curios) {
     delivered: mine.some((r) => r.action === "send" && delivered.has(r.id)), curio };
 }
 
-export function actionRow(action, cache, now = new Date(), rand = "0000") {
+export function actionRow(action, cache, when = new Date(), rand = "0000") {
   if (!ACTIONS.includes(action)) throw new Error("Unknown Rift action");
+  const now = when instanceof Date ? when : new Date(when);   // ctx.now() gives an ISO string
+  if (Number.isNaN(now.getTime())) throw new Error("Bad time for a Rift action");
   const p = (n) => String(n).padStart(2, "0");
   const stamp = `${now.getFullYear()}${p(now.getMonth() + 1)}${p(now.getDate())}${p(now.getHours())}${p(now.getMinutes())}${p(now.getSeconds())}`;
   return { id: `adventurer-${stamp}-${rand}`, at: now.toISOString(), cache: cache.id, action, reward: cache.reward.id };
