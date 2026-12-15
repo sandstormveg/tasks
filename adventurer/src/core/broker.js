@@ -64,5 +64,5 @@ export function appendRow(text, row) {
 
 /** A purchase's parcel, as the stall shows it. */
 export function parcelState(row, delivered) {
-  return delivered.has(row.id) ? "Delivered to your pack in Another World" : "On its way: delivered next time you play";
+  return delivered.has(row.id) ? "Waiting on Joy's letter tray in Another World" : "On its way: at Joy's desk next time you play";
 }
