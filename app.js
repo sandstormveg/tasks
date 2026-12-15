@@ -2023,7 +2023,12 @@ function onDocClickCloseTaskOptionsMenu(e) {
 // suggestions, notes). A task's own free-text `notes` field (legacy, rare) always
 // wins if set, since that was explicitly written to be seen at a glance.
 function taskCardMeta(task, subtaskCount) {
-  if (task.notes) return esc(task.notes);
+  // Agents sometimes write a whole brief here; the card shows only its first line, cut short.
+  // (Long detail belongs in agent notes, which the task's page shows in full.)
+  if (task.notes) {
+    const first = task.notes.trim().split(/\n/)[0];
+    return esc(first.length > 120 ? first.slice(0, 117).trimEnd() + "…" : first);
+  }
   const parts = [];
   if (subtaskCount) parts.push(`${subtaskCount} subtask${subtaskCount > 1 ? "s" : ""}`);
   const sugg = (task.suggestions || []).length;
