@@ -16,7 +16,7 @@ import { questMap, mappable } from "../ui/questmap.js";
 import { openEncounter } from "../ui/encounter.js";
 import { OBJECTIVE_TYPES, hasObjectives, objectiveXp, objectiveCount, ready, isDone, isAuto, howItCompletes, markDone, unmark, claimed } from "../core/objectives.js";
 import { speak } from "../ui/voice.js";
-import { openJoyChat } from "../ui/joychat.js";
+import { joyChatPanel, mountJoyChat } from "../ui/joychat.js";
 import { checkIn } from "../core/geo.js";
 import { geosearchUrl, scoutQuests } from "../core/scout.js";
 import { relayCounter, relayBubble } from "../ui/relay.js";
@@ -74,12 +74,15 @@ export async function mount(el, ctx, route, ui) {
       toast(ready.length === 1 ? `“${ready[0].title}” — its task is done in Tasks. Turn the quest in to claim the XP.` : `${ready.length} quests have their tasks done in Tasks. Turn them in to claim the XP.`, { timeout: 7000 });
     }
     const deskLines = welcome ? welcome.lines : greet(board, { chattiness: s.chattiness });
+    // Joy's chat sits in whichever box she's in: the desk when desktop Joy has stepped over, else the counter.
+    const atDesk = joyOnDesktop() && deskMode(s.joyDesk) !== "off";
+    const chat = s.relay ? joyChatPanel(s.relayName, !!ctx.token().token) : "";
     el.innerHTML = String(html`
-      ${joyOnDesktop() && deskMode(s.joyDesk) !== "off" ? joyDesk(s.relayName, joyLook(), deskLines, balanceTip(d)) : ""}
+      ${atDesk ? joyDesk(s.relayName, joyLook(), deskLines, [balanceTip(d), chat]) : ""}
       ${filter === "open" ? riftHero(s.theme === "hall") : ""}
       ${s.relay ? (welcome
-        ? relayCounter(s.relayName, welcome.lines, [html`<p class="muted small welcome-src">${welcome.source}</p>`, balanceTip(d)])
-        : relayCounter(s.relayName, greet(board, { chattiness: s.chattiness }), balanceTip(d))) : ""}
+        ? relayCounter(s.relayName, welcome.lines, [html`<p class="muted small welcome-src">${welcome.source}</p>`, balanceTip(d), atDesk ? "" : chat])
+        : relayCounter(s.relayName, greet(board, { chattiness: s.chattiness }), [balanceTip(d), atDesk ? "" : chat])) : ""}
       <div class="board-head">
         <div class="rankline"><span class="rank-badge">${d.rank.id}</span><span>${d.rank.title}</span><span class="muted">Lv ${d.level.level} · ${d.xp} XP</span>
           <span class="xpbar" title="${d.level.into} / ${d.level.need} XP to Lv ${d.level.level + 1}"><i style="width:${Math.min(100, Math.round((d.level.into / (d.level.need || 1)) * 100))}%"></i></span></div>
@@ -104,6 +107,7 @@ export async function mount(el, ctx, route, ui) {
         </section>`}
       ${anotherWorld(ctx)}`);
     if (filter === "open") fillRift(el, ctx);
+    mountJoyChat(el.querySelector("[data-joychat]"), ctx);
     // Joy's nudge toward the attribute furthest behind on the radar (core/balance.js).
     function balanceTip(d) {
       const today = ctx.today(), all = ctx.quests();
@@ -152,8 +156,6 @@ export async function mount(el, ctx, route, ui) {
   });
 
   el.addEventListener("click", async (e) => {
-    // Tap Joy's box: talk to her (desktop Joy answers through guild-log/asks).
-    if (e.target.closest("[data-say-joy]") && !e.target.closest("button, a")) return openJoyChat(ctx);
     const f = e.target.closest("[data-filter]");
     if (f) { filter = f.dataset.filter; draw(); return; }
     const card = e.target.closest(".quest[data-id], .note[data-id]");
