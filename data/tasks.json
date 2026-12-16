@@ -251,7 +251,16 @@
       "title": "Buy more coffee",
       "category": "Groceries",
       "created": "2026-12-02",
-      "notes": ""
+      "notes": "",
+      "noteItems": [
+        {
+          "id": "n-mxpkef3ze055",
+          "text": "look up what coffee to order online/subscribe to",
+          "done": false,
+          "created": "2026-12-16T03:22:26.687Z",
+          "updated": "2026-12-16T03:22:26.687Z"
+        }
+      ]
     },
     {
       "id": "run-memtest86-on-om",
