@@ -2491,6 +2491,24 @@
       "completedDate": "2026-12-16",
       "note": "",
       "images": []
+    },
+    {
+      "id": "research-private-health-for-dentist-mxmxkx25",
+      "title": "Research private health for dentist",
+      "category": "Support",
+      "completedDate": "2026-12-16",
+      "note": "",
+      "images": [],
+      "claudeNotes": [
+        {
+          "id": "n-joy-66f2014848e14b2ba8d4f40b4a0878da",
+          "text": "Compared two extras-only policies for one adult in Victoria. The published premiums are before rebates or discounts. ahm Value Extras was $36.70/month with no wait for general dental and 12 months for major dental. HCF Mid Extras was $54.27/month with a 2-month wait for general dental and 12 months for major dental. HCF lists two no-gap dental check-ups at participating providers, subject to annual limits. Confirm the current premium and use the dentist’s item numbers to check the rebate, out-of-pocket cost and earliest claim date. [ahm policy statement](https://www.privatehealth.gov.au/dynamic/Download/AHM/I120/VGVE10) · [HCF policy statement](https://privatehealth.gov.au/dynamic/Premium/PHIS/HCF/I30/VKWO10)",
+          "done": false,
+          "created": "2026-12-16T10:47:20+11:00",
+          "updated": "2026-12-16T10:47:20+11:00",
+          "author": "gpt-6.2-sol — Joy-san Super Mode"
+        }
+      ]
     }
   ]
 }
