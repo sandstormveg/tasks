@@ -451,6 +451,13 @@
       "category": "Groceries",
       "created": "2026-12-14",
       "notes": ""
+    },
+    {
+      "id": "oats-pugz",
+      "title": "Oats",
+      "category": "Groceries",
+      "created": "2026-12-13",
+      "notes": ""
     }
   ]
 }
