@@ -6,7 +6,7 @@
 import { createContext, loadHost } from "./app.js";
 import { $, $$, html, toast } from "./ui/dom.js";
 import { checkUpdate, installUpdate } from "./data/shell.js";
-import { joyHello, joyHere, joyDesk } from "./data/joybridge.js";
+import { joyHello, joyHere, joyDesk, refreshDesk } from "./data/joybridge.js";
 import { deskWanted, deskMode } from "./core/joydesk.js";
 
 const VIEWS = {
@@ -72,12 +72,13 @@ async function boot() {
       console.error(err);
       el.innerHTML = String(html`<div class="empty"><h3>That view broke</h3><p>${err.message}</p></div>`);
     }
+    if (mine === seq) refreshDesk();
   }
   addEventListener("hashchange", show);
   joyHello().then((on) => {
     if (!on) return;
     joyHere({ view: route().name });
-    joyDesk(() => deskWanted(deskMode(ctx.settings().joyDesk)));
+    joyDesk(() => !!document.querySelector(".joy-desk") && deskWanted(deskMode(ctx.settings().joyDesk)));
     show();   // redraw so the board can put her at the desk
   });
   swipeTabs();

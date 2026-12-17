@@ -440,7 +440,7 @@ body.stamp .content { animation: stamp .9s ease-out; }
 .joy-desk .jc-inline { margin: 8px 0 0; }
 
 /* Desktop Joy is on this PC (src/data/joybridge.js): she takes the receptionist's place. */
-.joy-desktop .relay-counter:not(.coach-counter) { display: none; }
+.joy-at-desk .relay-counter:not(.coach-counter) { display: none; }
 
 /* The Broker (14 Dec) */
 .broker-purse { display: flex; flex-direction: column; gap: 4px; border: 1px solid var(--amber); border-radius: 10px; padding: 14px 16px;
@@ -476,6 +476,7 @@ body.stamp .content { animation: stamp .9s ease-out; }
   background: repeating-linear-gradient(45deg, #7a5233 0 6px, #6a462b 6px 12px); box-shadow: inset 0 0 0 4px #3b2717, 0 4px 10px #0007; }
 .desk-joy { position: relative; z-index: 1; height: 330px; width: auto; max-width: 100%; justify-self: center; margin-bottom: -40px;
   filter: drop-shadow(0 8px 10px rgba(0, 0, 0, .55)); transform-origin: 50% 100%; animation: breathe 5s ease-in-out infinite; }
+.desk-joy[src$="/bloom.svg"] { height: auto; width: 88%; align-self: center; margin: 0 0 60px; }
 .desk-say { position: relative; z-index: 3; align-self: start; margin: 26px 22px 100px 4px; padding: 10px 14px; border-radius: 12px;
   background: #fff3d6; color: #2b2118; box-shadow: 0 6px 16px #0008; font-size: .95rem; }
 .desk-say::before { content: ""; position: absolute; left: -9px; top: 22px; border: 9px solid transparent; border-left: 0; border-right-color: #fff3d6; }

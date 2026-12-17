@@ -1,5 +1,5 @@
 {
- "version": "9e213403bf61",
+ "version": "f9340cc19753",
  "files": [
   "./",
   "fonts/caveat-700.woff2",
@@ -12,6 +12,7 @@
   "icons/icon.svg",
   "icons/joy/calm.webp",
   "icons/joy/desk/afterhours.webp",
+  "icons/joy/desk/bloom.svg",
   "icons/joy/desk/guild.webp",
   "icons/joy/desk/mender.webp",
   "icons/joy/desk/moonwire.webp",
