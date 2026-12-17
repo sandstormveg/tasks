@@ -3,6 +3,17 @@
 // already on the desktop), tells her which page and quest is open (stays on the PC), and goes where she
 // sends it. Phones and the Android app (coarse pointer) never look for her. No AI, nothing leaves the PC.
 
+import { deskArt } from "../core/joydesk.js";
+
+// Move the existing form so drafts, handlers and the polling loop survive handoff.
+export function placeJoyChat(root) {
+  const chat = root.querySelector(".relay-counter .jc-inline, .joy-desk .jc-inline");
+  const host = root.querySelector(state.atDesk ? ".joy-desk .desk-say" : ".relay-counter:not(.coach-counter)");
+  if (chat && host && chat.parentElement !== host) host.append(chat);
+}
+
+export function refreshDesk() { return state.tick?.(); }
+
 const LINK = "http://127.0.0.1:47321";
 const state = { on: false, after: 0, look: "guild", atDesk: false, beat: null };
 const pause = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -15,14 +26,34 @@ export const joyAtDesk = () => state.atDesk;
  *  steps off the desktop), and mark <body> so the desk shows. Hidden page or "no": she goes back. */
 export function joyDesk(wanted) {
   if (!state.on || state.beat) return;
-  const tick = () => {
-    const at = document.visibilityState === "visible" && wanted();
-    if (at !== state.atDesk || at) {
-      fetch(`${LINK}/here`, { method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ app: "guild", desk: at }) }).catch(() => {});
-    }
+  let generation = 0;
+  const display = (at) => {
     state.atDesk = at;
     document.body.classList.toggle("joy-at-desk", at);
+    placeJoyChat(document);
+  };
+  const tick = state.tick = async () => {
+    const request = ++generation;
+    const at = document.visibilityState === "visible" && wanted();
+    if (!at) display(false);
+    if (!at && !state.requested) return;
+    state.requested = at;
+    try {
+      const response = await fetch(`${LINK}/here`, { method: "POST", headers: { "Content-Type": "application/json" },
+        signal: AbortSignal.timeout(3000), body: JSON.stringify({ app: "guild", desk: at }) });
+      if (!response.ok) throw new Error("Desk unavailable");
+      const reply = await response.json();
+      if (request !== generation || !at) return;
+      if (typeof reply.look === "string") {
+        state.look = reply.look;
+        const portrait = document.querySelector(".desk-joy");
+        const src = deskArt(state.look);
+        if (portrait && portrait.getAttribute("src") !== src) portrait.src = src;
+      }
+      display(reply.handoff !== false);
+    } catch {
+      if (request === generation) display(false);
+    }
   };
   tick();
   state.beat = setInterval(tick, 30000);

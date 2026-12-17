@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-110 -110 220 220" width="200" height="200">
+  <style>
+    use { transform: rotate(var(--angle)) scale(var(--size)); }
+    @media (prefers-reduced-motion: no-preference) {
+      use { animation: drift 14s ease-in-out infinite alternate; animation-delay: var(--phase); }
+      @keyframes drift { to { transform: rotate(calc(var(--angle) + 56deg)) scale(var(--size)); } }
+    }
+  </style>
+  <defs>
+    <linearGradient id="tide" x2="0" y2="1"><stop stop-color="#98ef65"/><stop offset=".55" stop-color="#4bffbe"/><stop offset="1" stop-color="#39bce8"/></linearGradient>
+    <path id="wave" fill="none" stroke="url(#tide)" stroke-width="1.8" d="M0 -96 C32 -96 35 -61 60 -50 S106 -17 88 12 S54 34 44 64 S4 104 -20 83 S-45 56 -73 48 S-106 2 -81 -21 S-54 -42 -49 -65 S-22 -96 0 -96Z"/>
+  </defs>
+  <use href="#wave" style="--angle:0deg;--size:1.000;--phase:-0.00s"/>
+  <use href="#wave" style="--angle:8deg;--size:0.958;--phase:-0.47s"/>
+  <use href="#wave" style="--angle:16deg;--size:0.916;--phase:-0.94s"/>
+  <use href="#wave" style="--angle:24deg;--size:0.874;--phase:-1.41s"/>
+  <use href="#wave" style="--angle:32deg;--size:0.832;--phase:-1.88s"/>
+  <use href="#wave" style="--angle:40deg;--size:0.790;--phase:-2.35s"/>
+  <use href="#wave" style="--angle:48deg;--size:0.748;--phase:-2.82s"/>
+  <use href="#wave" style="--angle:56deg;--size:0.706;--phase:-3.29s"/>
+  <use href="#wave" style="--angle:64deg;--size:0.664;--phase:-3.76s"/>
+  <use href="#wave" style="--angle:72deg;--size:0.622;--phase:-4.23s"/>
+  <use href="#wave" style="--angle:80deg;--size:0.580;--phase:-4.70s"/>
+  <use href="#wave" style="--angle:88deg;--size:0.538;--phase:-5.17s"/>
+  <use href="#wave" style="--angle:96deg;--size:0.496;--phase:-5.64s"/>
+  <use href="#wave" style="--angle:104deg;--size:0.454;--phase:-6.11s"/>
+  <use href="#wave" style="--angle:112deg;--size:0.412;--phase:-6.58s"/>
+  <use href="#wave" style="--angle:120deg;--size:0.370;--phase:-7.05s"/>
+  <use href="#wave" style="--angle:128deg;--size:0.328;--phase:-7.52s"/>
+  <use href="#wave" style="--angle:136deg;--size:0.286;--phase:-7.99s"/>
+</svg>

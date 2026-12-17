@@ -1,5 +1,5 @@
 {
- "source": "sandstormveg/Adventurer@b6001e5a18f2",
+ "source": "sandstormveg/Adventurer@3eafb467ba0e",
  "files": [
   "fonts/caveat-700.woff2",
   "fonts/caveat-OFL.txt",
@@ -11,6 +11,7 @@
   "icons/icon.svg",
   "icons/joy/calm.webp",
   "icons/joy/desk/afterhours.webp",
+  "icons/joy/desk/bloom.svg",
   "icons/joy/desk/guild.webp",
   "icons/joy/desk/mender.webp",
   "icons/joy/desk/moonwire.webp",

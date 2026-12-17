@@ -5,7 +5,7 @@
 // turn-in with the proof it asks for (GPS check-in, camera-verified reps,
 // photo, journal day, or your word). Accepting puts it on the task list.
 
-import { joyHere, joyOnDesktop, joyLook } from "../data/joybridge.js";
+import { joyHere, joyOnDesktop, joyLook, placeJoyChat } from "../data/joybridge.js";
 import { joyDesk } from "../ui/joydesk.js";
 import { riftHero, fillRift } from "../ui/rift.js";
 import { deskMode } from "../core/joydesk.js";
@@ -107,6 +107,7 @@ export async function mount(el, ctx, route, ui) {
         </section>`}
       ${anotherWorld(ctx)}`);
     if (filter === "open") fillRift(el, ctx);
+    placeJoyChat(el);
     mountJoyChat(el.querySelector("[data-joychat]"), ctx);
     // Joy's nudge toward the attribute furthest behind on the radar (core/balance.js).
     function balanceTip(d) {
