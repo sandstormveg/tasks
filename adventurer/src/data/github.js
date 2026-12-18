@@ -10,8 +10,8 @@
 // front matter of new sources, never anything outside research/. Of the journal, only journal/activity.json
 // (entry counts per day) is read, for the daily Journal quest; entries themselves never are.
 // Messages to Joy: new asks in guild-log/asks/. Joy's suggestions: joy-inbox/, decide pending ones only.
-// The Broker: reads broker/stall.json, anotherworld/owned.json, ledger/parcels.json and ledger/xp_spent.jsonl,
-// and only ever appends a line to ledger/xp_spent.jsonl (never rewrites or removes one).
+// The Broker: reads broker/stall.json, anotherworld/owned.json, anotherworld/commissions.json (the game's quest proposals),
+// ledger/parcels.json and ledger/xp_spent.jsonl, and only ever appends a line to ledger/xp_spent.jsonl (never rewrites or removes one).
 // The Rift Cache: reads rift/cache.json, ledger/parcels.json, anotherworld/curios.json; only appends to rift/actions.jsonl.
 
 import { INBOX_NAME, decideItem } from "../core/joyinbox.js";
@@ -119,12 +119,12 @@ export class QuestRemote {
     return r.content.sha;
   }
 
-  /** The Broker's four files (any may be missing): {stall, owned, parcels, ledger: {text, sha}}. */
+  /** The Broker's five files (any may be missing): {stall, owned, parcels, commissions, ledger: {text, sha}}. */
   async brokerFiles() {
     const json = async (path) => { const got = await this.readAny(path); try { return got ? JSON.parse(got.text) : null; } catch { return null; } };
-    const [stall, owned, parcels, ledger] = await Promise.all([json("broker/stall.json"), json("anotherworld/owned.json"),
-      json("ledger/parcels.json"), this.readAny("ledger/xp_spent.jsonl")]);
-    return { stall, owned, parcels, ledger: ledger || { text: "", sha: null } };
+    const [stall, owned, parcels, commissions, ledger] = await Promise.all([json("broker/stall.json"), json("anotherworld/owned.json"),
+      json("ledger/parcels.json"), json("anotherworld/commissions.json"), this.readAny("ledger/xp_spent.jsonl")]);
+    return { stall, owned, parcels, commissions, ledger: ledger || { text: "", sha: null } };
   }
 
   /** Append one spend line to ledger/xp_spent.jsonl. `next(text)` returns the new text, which must start with
