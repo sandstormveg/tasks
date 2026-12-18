@@ -23,6 +23,7 @@ import { cabinet } from "./core/achievements.js";
 import { taskIdFor, GUILD_CATEGORY } from "./core/tasklink.js";
 import { gradeOf, trainingPlan } from "./core/grades.js";
 import { parseLedger, parseStall, ownedIds, deliveredIds, wallet, canBuy, spendRow, appendRow } from "./core/broker.js";
+import { parseCommissions, canCommission, commissionRow } from "./core/commissions.js";
 
 export const DEFAULTS = {
   owner: "sandstormveg",
@@ -212,7 +213,27 @@ export function createContext(host) {
       const rows = parseLedger(f.ledger.text);
       const lifetime = ctx.derived().xp;
       return { stall: parseStall(f.stall), owned: ownedIds(f.owned), delivered: deliveredIds(f.parcels), rows, lifetime,
-        purse: wallet(lifetime, rows) };
+        purse: wallet(lifetime, rows), commissions: parseCommissions(f.commissions) };
+    },
+    /** Commission one of the game's quest proposals: appends one "commission:<id>" line to ledger/xp_spent.jsonl,
+     *  after checking again against the fresh ledger. The game marks it commissioned and its director builds it. */
+    async commission(p) {
+      const { token } = ctx.token();
+      if (!token) throw new Error("No GitHub token yet: add one in Settings > Access/Key.");
+      const s = ctx.settings();
+      const remote = new QuestRemote({ token, owner: s.owner, repo: s.repo, folder: s.folder });
+      const lifetime = ctx.derived().xp;
+      const rand = Math.random().toString(36).slice(2, 6).padEnd(4, "0");
+      const row = commissionRow(p, ctx.now(), rand);
+      let refused = "";
+      await remote.appendSpend((text) => {
+        const rows = parseLedger(text);
+        const ok = canCommission(p, { purse: wallet(lifetime, rows), rows });
+        if (!ok.ok) { refused = ok.why; return text; }
+        return appendRow(text, row);
+      }, `Commission: ${p.title} for ${p.xp} XP (Guild app)`).catch((e) => { if (!refused) throw e; });
+      if (refused) throw new Error(refused === "Being built" ? "Already commissioned." : refused);
+      return row;
     },
     /** Spend XP on one ware: appends one line to ledger/xp_spent.jsonl, after checking again against the fresh ledger. */
     async buy(ware) {
