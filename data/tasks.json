@@ -166,7 +166,8 @@
           "created": "2026-12-16T03:22:26.687Z",
           "updated": "2026-12-16T03:22:26.687Z"
         }
-      ]
+      ],
+      "assist": true
     },
     {
       "id": "run-memtest86-on-om",
