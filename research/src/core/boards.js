@@ -11,6 +11,10 @@
 // and what sits inside a frame is part of it — the board's own geometry is the
 // mereotopology the curator (curator.js) checks connections against.
 //
+// Arrows are the other kind of line: a plain diagram connector with a direction (this
+// calls that, this flows into that). An arrow is never a claim waiting for synthesis, so
+// it is its own record type: it never counts as red, and the curator never checks it.
+//
 // Pure functions, shared by the app and the command-line tool (tools/research.mjs).
 
 import { newId } from "./ids.js";
@@ -23,6 +27,8 @@ export const PIN_KINDS = {
   source: "Source",
   quote: "Quote",
   link: "Link",
+  diagram: "Diagram",
+  question: "Question",
   frame: "Frame",
 };
 
@@ -65,6 +71,8 @@ const SIZES = {
   source: [240, 130],
   quote: [260, 140],
   link: [220, 100],
+  diagram: [420, 300],
+  question: [300, 230],
   frame: [640, 420],
 };
 
@@ -113,6 +121,7 @@ export function makePin(fields = {}, { now, author = "self" } = {}) {
     source: fields.source || undefined,
     url: fields.url || undefined,
     address: cleanAddress(fields.address),
+    ...(kind === "question" ? questionFields(fields) : {}),
     author,
     created: now,
     updated: now,
@@ -145,6 +154,89 @@ export function makeString(fields = {}, { now, author = "self" } = {}) {
   };
 }
 
+// An arrow's ends: "end" points at `to`, "both" at both pins, "none" is a plain line.
+export const ARROW_HEADS = { end: "Arrow", both: "Both ways", none: "Line" };
+export const ARROW_STYLES = { solid: "Solid", dashed: "Dashed" };
+
+/** A diagram arrow between two pins. `head` and `style` fall back to an arrow, solid. */
+export function makeArrow(fields = {}, { now, author = "self" } = {}) {
+  return {
+    id: fields.id || newId("a", now),
+    type: "arrow",
+    board: fields.board,
+    from: fields.from,
+    to: fields.to,
+    label: clean(fields.label) || undefined,
+    head: hasKey(ARROW_HEADS, fields.head) && fields.head !== "end" ? fields.head : undefined,
+    style: fields.style === "dashed" ? "dashed" : undefined,
+    author,
+    created: now,
+    updated: now,
+    body: "",
+  };
+}
+
+/** An arrow's head and style as the board draws them (missing means the defaults). */
+export function arrowLook(a = {}) {
+  return { head: hasKey(ARROW_HEADS, a.head) ? a.head : "end", style: a.style === "dashed" ? "dashed" : "solid" };
+}
+
+/**
+ * Where a line from a pin's centre towards `toward` leaves the pin's edge, `gap`
+ * units outside it — so an arrow starts and ends at the cards, not under them.
+ */
+export function edgePoint(pin, toward, gap = 6) {
+  const cx = pin.x + pin.w / 2;
+  const cy = pin.y + pin.h / 2;
+  const dx = toward.x - cx;
+  const dy = toward.y - cy;
+  if (!dx && !dy) return { x: cx, y: cy };
+  const hw = pin.w / 2 + gap;
+  const hh = pin.h / 2 + gap;
+  const k = Math.min(dx ? hw / Math.abs(dx) : Infinity, dy ? hh / Math.abs(dy) : Infinity);
+  return { x: cx + dx * k, y: cy + dy * k };
+}
+
+/**
+ * The geometry of an arrow from pin `a` to pin `b`: a straight line between their edges,
+ * its midpoint (for the label) and a triangle at each end that has a head. Null when the
+ * pins overlap so much there is no line to draw.
+ */
+export function arrowGeometry(a, b, { head = "end", size = 12 } = {}) {
+  const ca = { x: a.x + a.w / 2, y: a.y + a.h / 2 };
+  const cb = { x: b.x + b.w / 2, y: b.y + b.h / 2 };
+  const p0 = edgePoint(a, cb);
+  const p1 = edgePoint(b, ca);
+  const dx = p1.x - p0.x;
+  const dy = p1.y - p0.y;
+  const len = Math.hypot(dx, dy);
+  // The edges have passed each other: the pins overlap, so there is nothing between them.
+  if (len < 4 || (dx * (cb.x - ca.x) + dy * (cb.y - ca.y)) <= 0) return null;
+  const ux = dx / len;
+  const uy = dy / len;
+  const r = (n) => Math.round(n * 10) / 10;
+  const tri = (tip, dir) => {
+    const bx = tip.x - dir.x * size;
+    const by = tip.y - dir.y * size;
+    const w = size * 0.5;
+    return [[tip.x, tip.y], [bx - dir.y * w, by + dir.x * w], [bx + dir.y * w, by - dir.x * w]].map(([x, y]) => `${r(x)},${r(y)}`).join(" ");
+  };
+  const heads = [];
+  if (head === "end" || head === "both") heads.push(tri(p1, { x: ux, y: uy }));
+  if (head === "both") heads.push(tri(p0, { x: -ux, y: -uy }));
+  // The line stops at the base of a head, so a thick line can't poke out past its point.
+  const s0 = head === "both" ? { x: p0.x + ux * size * 0.8, y: p0.y + uy * size * 0.8 } : p0;
+  const s1 = head === "end" || head === "both" ? { x: p1.x - ux * size * 0.8, y: p1.y - uy * size * 0.8 } : p1;
+  return {
+    d: `M${r(s0.x)},${r(s0.y)} L${r(s1.x)},${r(s1.y)}`,
+    heads,
+    p0: { x: r(p0.x), y: r(p0.y) },
+    p1: { x: r(p1.x), y: r(p1.y) },
+    mid: { x: r((p0.x + p1.x) / 2), y: r((p0.y + p1.y) / 2) },
+    length: len,
+  };
+}
+
 /**
  * The changes that synthesise a string: your words for how they connect, and
  * optionally its tier and where it holds and breaks. Check it with
@@ -173,14 +265,18 @@ export function unsynthesisePatch({ now }) {
 export function boardParts(records, boardId) {
   const pins = [];
   const strings = [];
+  const arrows = [];
   for (const r of records) {
     if (r.deleted || r.board !== boardId) continue;
     if (r.type === "pin") pins.push(r);
     else if (r.type === "string") strings.push(r);
+    else if (r.type === "arrow") arrows.push(r);
   }
   const ids = new Set(pins.map((p) => p.id));
-  // A string whose pin was removed on another device just isn't drawn; it isn't deleted.
-  return { pins, strings: strings.filter((s) => ids.has(s.from) && ids.has(s.to)) };
+  const both = (s) => ids.has(s.from) && ids.has(s.to);
+  // A string or arrow whose pin was removed on another device just isn't drawn; it isn't deleted.
+  // Arrows are kept apart from strings, so nothing that counts or checks red string ever sees one.
+  return { pins, strings: strings.filter(both), arrows: arrows.filter(both) };
 }
 
 export function boardSummary(parts) {
@@ -428,5 +524,41 @@ export function boardPreview(parts, { w = 300, h = 100, pad = 6 } = {}) {
     notes: pins.filter((p) => p.kind !== "frame").map(box),
     strings: (parts.strings || []).filter((s) => byId.has(s.from) && byId.has(s.to))
       .map((s) => ({ a: mid(byId.get(s.from)), b: mid(byId.get(s.to)), red: s.state !== "synthesised" })),
+    arrows: (parts.arrows || []).filter((s) => byId.has(s.from) && byId.has(s.to))
+      .map((s) => ({ a: mid(byId.get(s.from)), b: mid(byId.get(s.to)) })),
   };
+}
+
+
+// ---- question cards: an assistant asks, you answer on the board
+// A question pin holds the question (its body), the answers to pick from (`options`, such as
+// Yes / No or A / B / C), and whether you may write your own (`other`). Your pick is saved on the
+// pin as `answer` (with `answer_note` for anything you add) and `answered`, so the assistant that
+// asked reads it from the same file after sync. Assistants ask; only you answer.
+export const QUESTION_PRESETS = { yesno: ["Yes", "No"], abc: ["A", "B", "C"] };
+
+export function questionFields(fields = {}) {
+  const raw = Array.isArray(fields.options) ? fields.options : String(fields.options || "").split(/\s*\|\s*|\n/);
+  let options = raw.map((o) => clean(o)).filter(Boolean).slice(0, 8);
+  if (!options.length && QUESTION_PRESETS[fields.preset]) options = QUESTION_PRESETS[fields.preset];
+  if (!options.length) options = QUESTION_PRESETS.yesno;
+  return {
+    options,
+    other: fields.other === false ? undefined : true,
+    ask: clean(fields.ask) || undefined,
+    // The note it asks about: the card sits on that note and moves with it.
+    about: clean(fields.about) || undefined,
+    answer: clean(fields.answer) || undefined,
+    answer_note: clean(fields.answer_note) || undefined,
+    answered: fields.answered || undefined,
+  };
+}
+
+/** Is this pin a question still waiting for your answer? */
+export const isOpenQuestion = (p) => p?.type === "pin" && p.kind === "question" && !p.deleted && !p.answer;
+
+/** The patch that records your answer (or clears it, with no answer). */
+export function answerPatch({ answer, note, now }) {
+  const a = clean(answer);
+  return a ? { answer: a, answer_note: clean(note) || undefined, answered: now, updated: now } : { answer: undefined, answer_note: undefined, answered: undefined, updated: now };
 }

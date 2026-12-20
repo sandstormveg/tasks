@@ -49,6 +49,18 @@ are one line per item; open a single board or piece only when it's relevant.
     entry; find ids with `atlas <words>`), or `card Q…` then `pin <board> --kind card --card Q…` (Wikidata).
   - `connect <board> <pin> <pin> --label "…"` ties a **red** string. Label it with the specific reason you
     think they connect, so it's checkable.
+  - `arrow <board> <from pin> <to pin> [--label …] [--head end|both|none] [--dashed]` draws a diagram
+    **arrow**: what leads to what, such as a flow or who wakes whom. It is not a claim that two things connect,
+    so use it only for structure the sources state, and use red string for connections you noticed.
+  - `pin <board> --kind diagram --title "…" --file <diagram.mmd>` pins a **Mermaid flowchart**, drawn on the
+    board; `explode <pin>` turns it into a frame of notes and arrows the owner can move. Draw only structure
+    the sources state (who wakes whom, what a step leads to), never your guesses about how ideas connect.
+  - `ask <board> "<question>" [--options "Yes|No"] [--preset abc] [--no-other] [--on <pin> | --near <pin>] [--ask <guild ask id>]`
+    pins a **question card**: the owner answers with a tap (or writes Other) on the board. Ask only what you
+    need decided, one question a card, with short answers that read on their own. Read the answers later with
+    `answers [board] [--open]`. A question about one note goes on that note with `--on <pin>`; it moves with it.
+    Never write an answer yourself and never change a card the owner answered;
+    if you need to ask again, pin a new card.
   - **Website previews:** a link pin you make fetches its page's title, site, description, picture and
     icon (`--no-preview` skips it). `previews [board] [--refresh]` fills in the rest of a board's links,
     notes with a link, and pinned sources. Only the URL is sent (one plain GET, no board text), private

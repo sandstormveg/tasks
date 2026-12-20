@@ -34,7 +34,10 @@ const FIELD_ORDER = {
   // A pin's body is its note; a string's body is your synthesis — how the two connect.
   board: ["id", "type", "title", "about", "piece", "experiment", "tags", "author", "created", "updated", "visibility"],
   pin: ["id", "type", "board", "kind", "title", "x", "y", "w", "h", "color", "card", "source", "url", "address", "preview",
+    "options", "other", "ask", "about", "answer", "answer_note", "answered",
     "author", "created", "updated"],
+  // An arrow is a diagram line with a direction; it carries no synthesis, so it has no body.
+  arrow: ["id", "type", "board", "from", "to", "label", "head", "style", "author", "created", "updated"],
   string: ["id", "type", "board", "from", "to", "from_offset", "to_offset", "label", "state", "tier", "holds_in", "breaks_at", "author",
     "created", "updated", "synthesised", "synthesised_by"],
   // An Infodex card (src/core/infodex.js): the thing's call number and snapshot; the body is your entries about it.
@@ -81,6 +84,7 @@ export function pathFor(rec) {
     case "board": return `boards/${rec.id}.md`;
     case "pin": return isSafeId(rec.board) ? `boards/${rec.board}/pins/${rec.id}.md` : null;
     case "string": return isSafeId(rec.board) ? `boards/${rec.board}/strings/${rec.id}.md` : null;
+    case "arrow": return isSafeId(rec.board) ? `boards/${rec.board}/arrows/${rec.id}.md` : null;
     case "card": return `cards/${rec.id}.md`;
     case "piece": return `writing/${rec.id}.md`;
     case "experiment": return `experiments/${rec.id}.md`;
@@ -215,7 +219,7 @@ export function inferType(path) {
   if (path.startsWith("interpretations/")) return "interpretation";
   if (path.startsWith("imports/")) return "report";
   if (path.startsWith("sources/")) return "source";
-  if (path.startsWith("boards/")) return /^boards\/[^/]+\/pins\//.test(path) ? "pin" : /^boards\/[^/]+\/strings\//.test(path) ? "string" : "board";
+  if (path.startsWith("boards/")) return /^boards\/[^/]+\/pins\//.test(path) ? "pin" : /^boards\/[^/]+\/strings\//.test(path) ? "string" : /^boards\/[^/]+\/arrows\//.test(path) ? "arrow" : "board";
   if (path.startsWith("cards/")) return "card";
   if (path.startsWith("writing/")) return "piece";
   if (path.startsWith("experiments/")) return "experiment";

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Research tool — bundled from sandstormveg/Journal_system (tools/research.mjs). inputs:41389119b112a7c9
+// Research tool — bundled from sandstormveg/Journal_system (tools/research.mjs). inputs:94f242349514296e
 // Do not edit here; rebuild with `npm run bundle-cli` in the app repository.
 
 // tools/research.mjs
@@ -1177,10 +1177,19 @@ var FIELD_ORDER = {
     "url",
     "address",
     "preview",
+    "options",
+    "other",
+    "ask",
+    "about",
+    "answer",
+    "answer_note",
+    "answered",
     "author",
     "created",
     "updated"
   ],
+  // An arrow is a diagram line with a direction; it carries no synthesis, so it has no body.
+  arrow: ["id", "type", "board", "from", "to", "label", "head", "style", "author", "created", "updated"],
   string: [
     "id",
     "type",
@@ -1316,6 +1325,8 @@ function pathFor(rec) {
       return isSafeId(rec.board) ? `boards/${rec.board}/pins/${rec.id}.md` : null;
     case "string":
       return isSafeId(rec.board) ? `boards/${rec.board}/strings/${rec.id}.md` : null;
+    case "arrow":
+      return isSafeId(rec.board) ? `boards/${rec.board}/arrows/${rec.id}.md` : null;
     case "card":
       return `cards/${rec.id}.md`;
     case "piece":
@@ -1442,7 +1453,7 @@ function inferType(path2) {
   if (path2.startsWith("interpretations/")) return "interpretation";
   if (path2.startsWith("imports/")) return "report";
   if (path2.startsWith("sources/")) return "source";
-  if (path2.startsWith("boards/")) return /^boards\/[^/]+\/pins\//.test(path2) ? "pin" : /^boards\/[^/]+\/strings\//.test(path2) ? "string" : "board";
+  if (path2.startsWith("boards/")) return /^boards\/[^/]+\/pins\//.test(path2) ? "pin" : /^boards\/[^/]+\/strings\//.test(path2) ? "string" : /^boards\/[^/]+\/arrows\//.test(path2) ? "arrow" : "board";
   if (path2.startsWith("cards/")) return "card";
   if (path2.startsWith("writing/")) return "piece";
   if (path2.startsWith("experiments/")) return "experiment";
@@ -1591,7 +1602,7 @@ function columns(list) {
 }
 
 // src/core/model.js
-var RECORD_TYPES = ["entry", "day", "event", "claim", "proposal", "question", "interpretation", "config", "report", "source", "board", "pin", "string", "card", "piece", "experiment"];
+var RECORD_TYPES = ["entry", "day", "event", "claim", "proposal", "question", "interpretation", "config", "report", "source", "board", "pin", "string", "arrow", "card", "piece", "experiment"];
 var ENTRY_KINDS = {
   text: "Writing",
   voice: "Voice note",
@@ -1661,9 +1672,10 @@ function validateRecord(rec) {
       break;
     case "pin":
       if (!rec.board) errors.push("pin needs its board");
-      if (!["note", "card", "source", "quote", "link", "frame"].includes(rec.kind)) errors.push(`unknown pin kind "${rec.kind}"`);
+      if (!["note", "card", "source", "quote", "link", "diagram", "question", "frame"].includes(rec.kind)) errors.push(`unknown pin kind "${rec.kind}"`);
       for (const k2 of ["x", "y"]) if (rec[k2] != null && !Number.isFinite(rec[k2])) errors.push(`pin ${k2} is not a number`);
       if (rec.kind === "card" && !rec.card) errors.push("card pin needs its card");
+      if (rec.kind === "question" && (!Array.isArray(rec.options) || !rec.options.length)) errors.push("question pin needs its options");
       break;
     case "string":
       if (!rec.board || !rec.from || !rec.to) errors.push("string needs its board and both ends");
@@ -1682,6 +1694,12 @@ function validateRecord(rec) {
           if (!Number.isFinite(v2) || v2 < 0 || v2 > 1 || o[axis] === null) errors.push(`string ${k2}.${axis} must be between 0 and 1`);
         }
       }
+      break;
+    case "arrow":
+      if (!rec.board || !rec.from || !rec.to) errors.push("arrow needs its board and both ends");
+      if (rec.from && rec.from === rec.to) errors.push("arrow joins a pin to itself");
+      if (rec.head != null && !["end", "both", "none"].includes(rec.head)) errors.push(`unknown arrow head "${rec.head}"`);
+      if (rec.style != null && !["solid", "dashed"].includes(rec.style)) errors.push(`unknown arrow style "${rec.style}"`);
       break;
     case "card":
       if (rec.source === "atlas") {
@@ -1933,8 +1951,11 @@ var PIN_KINDS = {
   source: "Source",
   quote: "Quote",
   link: "Link",
+  diagram: "Diagram",
+  question: "Question",
   frame: "Frame"
 };
+var hasKey = (table, key) => Object.prototype.hasOwnProperty.call(table, key);
 var TIERS = {
   formal_isomorphism: { name: "Formal isomorphism", hint: "the same mathematics \u2014 an actual mapping", strength: 0.93 },
   shared_mechanism: { name: "Shared mechanism", hint: "the same process on different substrates", strength: 0.85 },
@@ -1949,6 +1970,8 @@ var SIZES2 = {
   source: [240, 130],
   quote: [260, 140],
   link: [220, 100],
+  diagram: [420, 300],
+  question: [300, 230],
   frame: [640, 420]
 };
 function defaultSize(kind) {
@@ -1993,6 +2016,7 @@ function makePin(fields = {}, { now, author = "self" } = {}) {
     source: fields.source || void 0,
     url: fields.url || void 0,
     address: cleanAddress(fields.address),
+    ...kind === "question" ? questionFields(fields) : {},
     author,
     created: now,
     updated: now,
@@ -2020,16 +2044,36 @@ function makeString(fields = {}, { now, author = "self" } = {}) {
     body: ""
   };
 }
+var ARROW_HEADS = { end: "Arrow", both: "Both ways", none: "Line" };
+function makeArrow(fields = {}, { now, author = "self" } = {}) {
+  return {
+    id: fields.id || newId("a", now),
+    type: "arrow",
+    board: fields.board,
+    from: fields.from,
+    to: fields.to,
+    label: clean(fields.label) || void 0,
+    head: hasKey(ARROW_HEADS, fields.head) && fields.head !== "end" ? fields.head : void 0,
+    style: fields.style === "dashed" ? "dashed" : void 0,
+    author,
+    created: now,
+    updated: now,
+    body: ""
+  };
+}
 function boardParts(records, boardId) {
   const pins = [];
   const strings = [];
+  const arrows = [];
   for (const r of records) {
     if (r.deleted || r.board !== boardId) continue;
     if (r.type === "pin") pins.push(r);
     else if (r.type === "string") strings.push(r);
+    else if (r.type === "arrow") arrows.push(r);
   }
   const ids2 = new Set(pins.map((p) => p.id));
-  return { pins, strings: strings.filter((s) => ids2.has(s.from) && ids2.has(s.to)) };
+  const both = (s) => ids2.has(s.from) && ids2.has(s.to);
+  return { pins, strings: strings.filter(both), arrows: arrows.filter(both) };
 }
 function boardSummary(parts) {
   const items = parts.pins.filter((p) => p.kind !== "frame");
@@ -2106,6 +2150,24 @@ function placeNear(pins, { anchor = null, w: w2 = 220, h: h2 = 150, gap = 28 } =
   }
   return { x: round(cx), y: round(cy + 400) };
 }
+var QUESTION_PRESETS = { yesno: ["Yes", "No"], abc: ["A", "B", "C"] };
+function questionFields(fields = {}) {
+  const raw = Array.isArray(fields.options) ? fields.options : String(fields.options || "").split(/\s*\|\s*|\n/);
+  let options = raw.map((o) => clean(o)).filter(Boolean).slice(0, 8);
+  if (!options.length && QUESTION_PRESETS[fields.preset]) options = QUESTION_PRESETS[fields.preset];
+  if (!options.length) options = QUESTION_PRESETS.yesno;
+  return {
+    options,
+    other: fields.other === false ? void 0 : true,
+    ask: clean(fields.ask) || void 0,
+    // The note it asks about: the card sits on that note and moves with it.
+    about: clean(fields.about) || void 0,
+    answer: clean(fields.answer) || void 0,
+    answer_note: clean(fields.answer_note) || void 0,
+    answered: fields.answered || void 0
+  };
+}
+var isOpenQuestion = (p) => p?.type === "pin" && p.kind === "question" && !p.deleted && !p.answer;
 
 // src/core/curator.js
 var CONTRADICTS = /\b(contradict\w*|conflicts? with|refutes?|incompatible|versus|vs\.?)\b/i;
@@ -2274,6 +2336,313 @@ function curate(parts, { cards = {}, sources = {} } = {}) {
   const insights = synth.map((s) => ({ string: s.id, from: s.from, to: s.to, ...surpriseOf(parts, s, cx) })).filter((x) => x.score >= 0.25).sort((x, y2) => y2.score - x.score).slice(0, 5);
   const bridges = parts.strings.filter((s) => differentDomain(cx.addr[s.from], cx.addr[s.to])).map((s) => s.id);
   return { findings, insights, bridges };
+}
+
+// src/core/diagram.js
+var DIRECTIONS = ["TD", "LR", "BT", "RL"];
+var OPENERS = [
+  // [open, close, shape] — longest first, so "((" wins over "(".
+  ["([", "])", "stadium"],
+  ["[(", ")]", "database"],
+  ["((", "))", "circle"],
+  ["[[", "]]", "rect"],
+  ["{{", "}}", "diamond"],
+  ["[", "]", "rect"],
+  ["(", ")", "round"],
+  ["{", "}", "diamond"],
+  [">", "]", "rect"]
+];
+var ID_RE = /^[\p{L}\p{N}_]+(?:-(?![-.>])[\p{L}\p{N}_]+)*/u;
+var EDGE_RE = /^(<)?(?:(-{2,})|(={2,})|(-\.+-))(>|o|x)?/;
+var IGNORED = /^(classDef|class|style|linkStyle|click|direction|accTitle|accDescr|title)\b/;
+function diagramKind(text2) {
+  const first = String(text2 || "").replace(/```(?:mermaid)?/gi, "").split(/\r?\n/).map((l) => l.trim()).find((l) => l && !l.startsWith("%%"));
+  if (!first) return "empty";
+  if (/^(graph|flowchart)\b/i.test(first)) return "flowchart";
+  return first.split(/\s+/)[0].replace(/[^\w-]/g, "").toLowerCase() || "unknown";
+}
+function parseFlowchart(text2) {
+  const src = String(text2 || "").replace(/```(?:mermaid)?/gi, "");
+  const kind = diagramKind(src);
+  const out = { kind, dir: "TD", nodes: [], edges: [], skipped: [] };
+  if (kind !== "flowchart") return out;
+  const byId = /* @__PURE__ */ new Map();
+  const node = (id, label, shape) => {
+    let n = byId.get(id);
+    if (!n) {
+      n = { id, label: id, shape: "rect" };
+      byId.set(id, n);
+      out.nodes.push(n);
+    }
+    if (label != null) {
+      n.label = label;
+      n.shape = shape;
+    }
+    return n;
+  };
+  const statements = src.split(/\r?\n/).flatMap((l) => splitStatements(l));
+  let headerSeen = false;
+  for (const raw of statements) {
+    const line2 = raw.trim();
+    if (!line2 || line2.startsWith("%%")) continue;
+    if (!headerSeen && /^(graph|flowchart)\b/i.test(line2)) {
+      headerSeen = true;
+      const d = line2.split(/\s+/)[1]?.toUpperCase();
+      out.dir = d === "TB" ? "TD" : DIRECTIONS.includes(d) ? d : "TD";
+      continue;
+    }
+    if (/^subgraph\b/i.test(line2) || /^end$/i.test(line2) || IGNORED.test(line2)) continue;
+    const parsed = parseStatement(normaliseEdgeText(line2));
+    if (!parsed) {
+      out.skipped.push(line2);
+      continue;
+    }
+    const groups = parsed.groups.map((g) => g.map((t) => node(t.id, t.label, t.shape).id));
+    parsed.edges.forEach((e, i) => {
+      for (const from of groups[i]) for (const to of groups[i + 1]) {
+        if (from === to) continue;
+        out.edges.push({ from, to, label: e.label || void 0, head: e.head, style: e.style });
+      }
+    });
+  }
+  return out;
+}
+function splitStatements(line2) {
+  const parts = [];
+  let cur = "";
+  let quote = false;
+  let depth = 0;
+  for (const ch of line2) {
+    if (ch === '"') quote = !quote;
+    else if (!quote && "[({".includes(ch)) depth++;
+    else if (!quote && "])}".includes(ch)) depth = Math.max(0, depth - 1);
+    if (ch === ";" && !quote && !depth) {
+      parts.push(cur);
+      cur = "";
+      continue;
+    }
+    cur += ch;
+  }
+  parts.push(cur);
+  return parts;
+}
+function normaliseEdgeText(line2) {
+  return line2.replace(/(^|[^-<])--\s+([^|>-][^|]*?)\s+-{2,}(>|o|x)/g, (m, pre, t, h2) => `${pre}--${h2}|${t}|`).replace(/(^|[^-<])--\s+([^|>-][^|]*?)\s+-{3,}(?![>ox])/g, (m, pre, t) => `${pre}---|${t}|`).replace(/-\.\s+([^|]*?)\s+\.->/g, (m, t) => `-.->|${t}|`).replace(/==\s+([^|=>][^|]*?)\s+==>/g, (m, t) => `==>|${t}|`);
+}
+function parseStatement(line2) {
+  let s = line2;
+  const groups = [];
+  const edges = [];
+  const readGroup = () => {
+    const g = [];
+    for (; ; ) {
+      s = s.replace(/^\s+/, "");
+      const t = readNode();
+      if (!t) return null;
+      g.push(t);
+      s = s.replace(/^\s+/, "");
+      if (s.startsWith("&")) {
+        s = s.slice(1);
+        continue;
+      }
+      return g;
+    }
+  };
+  const readNode = () => {
+    const m = ID_RE.exec(s);
+    if (!m) return null;
+    const id = m[0];
+    s = s.slice(id.length);
+    for (const [open, close, shape] of OPENERS) {
+      if (!s.startsWith(open)) continue;
+      const rest = s.slice(open.length);
+      let label;
+      let used;
+      if (rest.startsWith('"')) {
+        const end = rest.indexOf('"', 1);
+        if (end < 0) return null;
+        label = rest.slice(1, end);
+        if (!rest.slice(end + 1).startsWith(close)) return null;
+        used = end + 1 + close.length;
+      } else {
+        const end = rest.indexOf(close);
+        if (end < 0) return null;
+        label = rest.slice(0, end);
+        used = end + close.length;
+      }
+      s = rest.slice(used);
+      return { id, label: cleanLabel(label), shape };
+    }
+    return { id, label: null, shape: null };
+  };
+  const first = readGroup();
+  if (!first) return null;
+  groups.push(first);
+  for (; ; ) {
+    s = s.replace(/^\s+/, "");
+    if (!s) break;
+    const m = EDGE_RE.exec(s);
+    if (!m) return null;
+    s = s.slice(m[0].length);
+    const pointed = !!m[5];
+    const head = m[1] && pointed ? "both" : pointed ? "end" : "none";
+    const style = m[4] ? "dashed" : "solid";
+    let label;
+    const lm = /^\s*\|([^|]*)\|/.exec(s);
+    if (lm) {
+      label = cleanLabel(lm[1]);
+      s = s.slice(lm[0].length);
+    }
+    const g = readGroup();
+    if (!g) return null;
+    edges.push({ head, style, label });
+    groups.push(g);
+  }
+  return { groups, edges };
+}
+function cleanLabel(t) {
+  return String(t).replace(/<br\s*\/?>/gi, "\n").replace(/<[^>]+>/g, "").replace(/^"|"$/g, "").replace(/[ \t]+/g, " ").trim();
+}
+var clamp = (v2, lo, hi2) => Math.max(lo, Math.min(hi2, v2));
+function wrapLabel(label, max = 22) {
+  const lines = [];
+  for (const para of String(label || "").split("\n")) {
+    let cur = "";
+    for (const word of para.split(/\s+/).filter(Boolean)) {
+      if (cur && (cur + " " + word).length > max) {
+        lines.push(cur);
+        cur = word;
+      } else cur = cur ? `${cur} ${word}` : word;
+    }
+    lines.push(cur);
+  }
+  return lines.filter((l, i) => l || i === 0);
+}
+function nodeSize(n) {
+  const lines = wrapLabel(n.label);
+  const longest = Math.max(...lines.map((l) => l.length), 1);
+  let w2 = clamp(Math.round(longest * 7.6 + 32), 80, 220);
+  let h2 = 22 + lines.length * 18;
+  if (n.shape === "diamond") {
+    w2 = Math.round(w2 * 1.35);
+    h2 = Math.round(h2 * 1.5);
+  }
+  if (n.shape === "circle") {
+    w2 = h2 = Math.max(w2, h2);
+  }
+  if (n.shape === "database") h2 += 14;
+  return { w: w2, h: h2, lines };
+}
+function layoutFlowchart(graph, { gapMain = 64, gapCross = 36 } = {}) {
+  const nodes = graph?.nodes || [];
+  const ids2 = nodes.map((n) => n.id);
+  const size = Object.fromEntries(nodes.map((n) => [n.id, nodeSize(n)]));
+  const out = new Map(ids2.map((id) => [id, []]));
+  for (const e of graph?.edges || []) if (out.has(e.from) && out.has(e.to) && e.from !== e.to) out.get(e.from).push(e.to);
+  const state = /* @__PURE__ */ new Map();
+  const forward = new Map(ids2.map((id) => [id, []]));
+  const visit = (v2) => {
+    state.set(v2, 1);
+    for (const w2 of out.get(v2)) {
+      if (state.get(w2) === 1) continue;
+      forward.get(v2).push(w2);
+      if (!state.get(w2)) visit(w2);
+    }
+    state.set(v2, 2);
+  };
+  for (const id of ids2) if (!state.get(id)) visit(id);
+  const indeg = new Map(ids2.map((id) => [id, 0]));
+  for (const id of ids2) for (const w2 of forward.get(id)) indeg.set(w2, indeg.get(w2) + 1);
+  const layer = new Map(ids2.map((id) => [id, 0]));
+  const queue = ids2.filter((id) => !indeg.get(id));
+  while (queue.length) {
+    const v2 = queue.shift();
+    for (const w2 of forward.get(v2)) {
+      layer.set(w2, Math.max(layer.get(w2), layer.get(v2) + 1));
+      indeg.set(w2, indeg.get(w2) - 1);
+      if (!indeg.get(w2)) queue.push(w2);
+    }
+  }
+  const layers = [];
+  for (const id of ids2) (layers[layer.get(id)] ||= []).push(id);
+  const preds = new Map(ids2.map((id) => [id, []]));
+  for (const id of ids2) for (const w2 of forward.get(id)) preds.get(w2).push(id);
+  const pos = /* @__PURE__ */ new Map();
+  const index = () => layers.forEach((L2) => L2.forEach((id, i) => pos.set(id, i)));
+  index();
+  const bary = (id, nbrs) => nbrs.length ? nbrs.reduce((s, n) => s + pos.get(n), 0) / nbrs.length : pos.get(id);
+  for (let sweep = 0; sweep < 4; sweep++) {
+    const down = sweep % 2 === 0;
+    const order = down ? layers.map((_2, i) => i) : layers.map((_2, i) => layers.length - 1 - i);
+    for (const li2 of order.slice(1)) {
+      const L2 = layers[li2];
+      const key = new Map(L2.map((id) => [id, bary(id, down ? preds.get(id) : forward.get(id))]));
+      L2.sort((a2, b2) => key.get(a2) - key.get(b2) || pos.get(a2) - pos.get(b2));
+      L2.forEach((id, i) => pos.set(id, i));
+    }
+  }
+  const horizontal = graph?.dir === "LR" || graph?.dir === "RL";
+  const along = (id) => horizontal ? size[id].w : size[id].h;
+  const across = (id) => horizontal ? size[id].h : size[id].w;
+  const layerAlong = layers.map((L2) => Math.max(...L2.map(along)));
+  const layerAcross = layers.map((L2) => L2.reduce((s, id) => s + across(id), 0) + gapCross * (L2.length - 1));
+  const widest = Math.max(0, ...layerAcross);
+  const placed = {};
+  let a = 0;
+  layers.forEach((L2, li2) => {
+    let c = (widest - layerAcross[li2]) / 2;
+    for (const id of L2) {
+      const ca = a + (layerAlong[li2] - along(id)) / 2;
+      placed[id] = horizontal ? { x: ca, y: c, w: size[id].w, h: size[id].h } : { x: c, y: ca, w: size[id].w, h: size[id].h };
+      c += across(id) + gapCross;
+    }
+    a += layerAlong[li2] + gapMain;
+  });
+  const total = Math.max(0, a - gapMain);
+  let W2 = horizontal ? total : widest;
+  let H2 = horizontal ? widest : total;
+  if (graph?.dir === "BT") for (const p of Object.values(placed)) p.y = H2 - p.y - p.h;
+  if (graph?.dir === "RL") for (const p of Object.values(placed)) p.x = W2 - p.x - p.w;
+  const r = (n) => Math.round(n);
+  for (const p of Object.values(placed)) {
+    p.x = r(p.x);
+    p.y = r(p.y);
+  }
+  W2 = r(W2);
+  H2 = r(H2);
+  return { nodes: placed, w: W2, h: H2, lines: Object.fromEntries(ids2.map((id) => [id, size[id].lines])) };
+}
+function explodeSpec(graph, { origin = { x: 0, y: 0 }, pad: pad2 = 48, scale = 1.25, minW = 140, minH = 64, title = "Diagram" } = {}) {
+  const lay = layoutFlowchart(graph, { gapMain: 72, gapCross: 44 });
+  const head = 34;
+  const pins = graph.nodes.map((n) => {
+    const p = lay.nodes[n.id];
+    const w2 = Math.max(minW, Math.round(p.w * scale));
+    const h2 = Math.max(minH, Math.round(p.h * scale));
+    return {
+      node: n.id,
+      title: n.label.split("\n")[0].slice(0, 80) || n.id,
+      text: n.label.includes("\n") ? n.label.split("\n").slice(1).join("\n") : "",
+      x: Math.round(origin.x + pad2 + p.x * scale + (p.w * scale - w2) / 2),
+      y: Math.round(origin.y + pad2 + head + p.y * scale + (p.h * scale - h2) / 2),
+      w: w2,
+      h: h2
+    };
+  });
+  const x1 = Math.max(origin.x + 300, ...pins.map((p) => p.x + p.w)) + pad2;
+  const y1 = Math.max(origin.y + 200, ...pins.map((p) => p.y + p.h)) + pad2;
+  const seen = /* @__PURE__ */ new Set();
+  const arrows = graph.edges.filter((e) => {
+    const k2 = `${e.from}>${e.to}`;
+    if (seen.has(k2)) return false;
+    seen.add(k2);
+    return true;
+  }).map((e) => ({ from: e.from, to: e.to, label: e.label, head: e.head, style: e.style }));
+  return {
+    frame: { title, x: Math.round(origin.x), y: Math.round(origin.y), w: Math.round(x1 - origin.x), h: Math.round(y1 - origin.y) },
+    pins,
+    arrows
+  };
 }
 
 // src/core/infodex.js
@@ -3139,6 +3508,18 @@ ${rel2}`);
             else out.push(`- \u3030 ${ends}${t.label ? ` \xB7 ${t.label}` : ""} \u2014 red, not synthesised${by(t)}  (${t.id})`);
           }
         }
+        const qs = parts.pins.filter((p) => p.kind === "question");
+        if (qs.length) {
+          out.push("", "## Questions");
+          for (const q2 of qs) out.push(`- ${q2.answer ? "\u2713" : "?"} ${q2.about ? `[about ${pinName(pinsById[q2.about])}] ` : ""}${String(q2.body || "").split("\n")[0].slice(0, 140)} [${(q2.options || []).join(" / ")}${q2.other ? " / Other" : ""}]${q2.answer ? ` \u2192 ${q2.answer}${q2.answer_note ? `: ${q2.answer_note}` : ""} (${String(q2.answered || "").slice(0, 10)})` : " \u2014 waiting for the owner"}${by(q2)}  (${q2.id})`);
+        }
+        if (parts.arrows?.length) {
+          out.push("", "## Arrows");
+          for (const t of parts.arrows) {
+            const sym = t.head === "both" ? "\u2194" : t.head === "none" ? "\u2014" : "\u2192";
+            out.push(`- ${pinName(pinsById[t.from])} ${sym} ${pinName(pinsById[t.to])}${t.label ? ` \xB7 ${t.label}` : ""}${t.style === "dashed" ? " (dashed)" : ""}${by(t)}  (${t.id})`);
+          }
+        }
         out.push("");
       }
       out.push("## Curator", ...cur.findings.length ? cur.findings.map((f) => `- ${f.level === "info" ? "" : f.level === "warn" ? "\u26A0 " : "check: "}${f.text}`) : ["- Nothing to check."]);
@@ -3196,7 +3577,7 @@ ${rel2}`);
       }
       const kind = str(a.kind) || (a.card ? "card" : a.source ? "source" : a.url ? "link" : "note");
       if (!PIN_KINDS[kind]) {
-        print(`Kind must be one of: note, link, quote, source, card, frame.`);
+        print(`Kind must be one of: note, link, quote, source, card, diagram, frame.`);
         return null;
       }
       if (kind === "frame" && !str(a.title)) {
@@ -3224,6 +3605,7 @@ ${rel2}`);
         print(`No card ${a.card || ""} yet \u2014 run \`card ${a.card || "Q\u2026"}\` first (or pin an Atlas entry with --atlas <id>).`);
         return null;
       }
+      if (kind === "diagram" && str(a.file)) a.text = readFileSync(path.resolve(cwd, a.file), "utf8");
       if (!str(a.title) && !str(a.text) && kind !== "source" && kind !== "card") {
         print("A pin needs --title or --text.");
         return null;
@@ -3376,6 +3758,100 @@ ${rel2}`);
       save(root, t);
       print(`Red string: ${pinName(from)} \u2014 ${pinName(to)}${t.label ? ` \xB7 ${t.label}` : ""} (not synthesised \u2014 only the owner synthesises)  (${t.id})`);
       return t;
+    }
+    case "explode": {
+      const pin = records.find((r) => r.type === "pin" && !r.deleted && r.id === rest[0]);
+      if (!pin || pin.kind !== "diagram") {
+        print(`No diagram pin ${rest[0] || ""}.`);
+        return null;
+      }
+      const graph = parseFlowchart(pin.body);
+      if (graph.kind !== "flowchart" || !graph.nodes.length) {
+        print("Only a Mermaid flowchart with boxes can be exploded.");
+        return null;
+      }
+      const { pins } = boardParts(records, pin.board);
+      const first = explodeSpec(graph, { title: pin.title || "Diagram" });
+      const spot = placeNear(pins, { anchor: { x: pin.x + pin.w + 60, y: pin.y, w: first.frame.w, h: first.frame.h }, w: first.frame.w, h: first.frame.h, gap: 40 });
+      const spec = explodeSpec(graph, { origin: spot, title: pin.title || "Diagram" });
+      const frame = makePin({ board: pin.board, kind: "frame", ...spec.frame }, { now, author: AUTHOR });
+      save(root, frame);
+      const ids2 = /* @__PURE__ */ new Map();
+      for (const n of spec.pins) {
+        const note = makePin({ board: pin.board, kind: "note", title: n.title, text: n.text, x: n.x, y: n.y, w: n.w, h: n.h }, { now, author: AUTHOR });
+        save(root, note);
+        ids2.set(n.node, note.id);
+      }
+      const arrows = spec.arrows.map((e) => makeArrow({ board: pin.board, from: ids2.get(e.from), to: ids2.get(e.to), label: e.label, head: e.head, style: e.style }, { now, author: AUTHOR }));
+      for (const t of arrows) save(root, t);
+      print(`Exploded ${pin.title || pin.id} into a frame, ${ids2.size} notes and ${arrows.length} arrows${graph.skipped.length ? ` (${graph.skipped.length} lines not understood: ${graph.skipped.join(" \xB7 ")})` : ""}  (${frame.id})`);
+      return { frame, notes: [...ids2.values()], arrows, skipped: graph.skipped };
+    }
+    case "arrow": {
+      const b2 = findBoard(rest[0]);
+      if (!b2) {
+        print(`No board ${rest[0] || ""}.`);
+        return null;
+      }
+      const { pins, arrows } = boardParts(records, b2.id);
+      const [from, to] = [rest[1], rest[2]].map((id) => pins.find((p) => p.id === id));
+      if (!from || !to) {
+        print(`Both pins must be on ${b2.title}: ${rest[1] || "?"}, ${rest[2] || "?"}.`);
+        return null;
+      }
+      if (from.id === to.id) {
+        print("An arrow needs two different pins.");
+        return null;
+      }
+      if (a.head && !ARROW_HEADS[a.head]) {
+        print(`--head is end, both or none.`);
+        return null;
+      }
+      if (arrows.some((t2) => t2.from === from.id && t2.to === to.id)) {
+        print("There's already an arrow that way.");
+        return null;
+      }
+      const t = makeArrow({ board: b2.id, from: from.id, to: to.id, label: str(a.label), head: str(a.head), style: a.dashed ? "dashed" : void 0 }, { now, author: AUTHOR });
+      save(root, t);
+      print(`Arrow: ${pinName(from)} \u2192 ${pinName(to)}${t.label ? ` \xB7 ${t.label}` : ""}  (${t.id})`);
+      return t;
+    }
+    case "ask": {
+      const b2 = findBoard(rest[0]);
+      if (!b2) {
+        print(`No board ${rest[0] || ""}.`);
+        return null;
+      }
+      const text2 = str(rest.slice(1).join(" ")) || str(a.text);
+      if (!text2) {
+        print('Ask what? node tools/research.mjs ask <board> "<question>" [--options "Yes|No"]');
+        return null;
+      }
+      const { pins } = boardParts(records, b2.id);
+      const on2 = str(a.on) ? pins.find((p) => p.id === str(a.on)) : null;
+      if (str(a.on) && !on2) {
+        print(`No pin ${str(a.on)} on ${b2.title}.`);
+        return null;
+      }
+      const near = str(a.near) ? pins.find((p) => p.id === str(a.near)) : null;
+      const size = defaultSize("question");
+      const spot = on2 ? { x: on2.x, y: on2.y + on2.h + 10, w: Math.max(220, on2.w), h: 150 } : placeNear(pins, { anchor: near, ...size });
+      const q2 = makePin({ board: b2.id, kind: "question", title: str(a.title), text: text2, options: str(a.options), preset: str(a.preset), other: a["no-other"] ? false : true, ask: str(a.ask), about: on2?.id, ...spot }, { now, author: AUTHOR });
+      save(root, q2);
+      print(`Asked on ${b2.title}: ${text2.slice(0, 120)} [${q2.options.join(" / ")}${q2.other ? " / Other" : ""}]  (${q2.id})
+The owner answers on the board; read it later with \`answers\`.`);
+      return q2;
+    }
+    case "answers": {
+      const b2 = rest[0] ? findBoard(rest.join(" ")) : null;
+      if (rest[0] && !b2) {
+        print("No board matches that. Try `boards`.");
+        return null;
+      }
+      const qs = records.filter((r) => r.type === "pin" && r.kind === "question" && (!b2 || r.board === b2.id) && (!a.open || isOpenQuestion(r)));
+      if (a.json) return json(qs);
+      print(qs.length ? qs.map((q2) => `- ${q2.answer ? "\u2713" : "?"} ${String(q2.body || "").split("\n")[0].slice(0, 140)}${q2.answer ? ` \u2192 ${q2.answer}${q2.answer_note ? `: ${q2.answer_note}` : ""}` : " \u2014 waiting"}${q2.ask ? ` \xB7 ask ${q2.ask}` : ""}  (${q2.id}, board ${q2.board})`).join("\n") : "No questions.");
+      return qs;
     }
     case "atlas": {
       const { index, error, file } = loadAtlas(root, str(a["atlas-dir"]));
@@ -3617,6 +4093,9 @@ Boards:    boards \xB7 board <id | words> \xB7 curate <board>
            pin <board> --title \u2026 [--text \u2026] [--kind note|link|quote|source|card] [--url \u2026] [--source s-\u2026] [--card Q\u2026] [--near p-\u2026]
            pin <board> --kind frame --title \u2026 [--domain \u2026] [--perspective \u2026] [--scale \u2026] [--time \u2026]   (then --near <frame> to pin inside it)
            connect <board> <pin> <pin> [--label \u2026]
+           arrow <board> <from pin> <to pin> [--label \u2026] [--head end|both|none] [--dashed]   (a diagram line, not red string)
+           pin <board> --kind diagram --title \u2026 (--text \u2026 | --file <mermaid>) \xB7 explode <diagram pin>
+           ask <board> "<question>" [--options "Yes|No"] [--on <pin>] \xB7 answers [board] [--open]
 Game board: new-board <title> --game \xB7 pin <game board> \u2026 [--author "<who>"] \xB7 pin-edit <pin> [--title \u2026] [--text \u2026] \xB7 unpin <pin>
            (agents may edit and remove agents' pins on a game board only; never the owner's)
            previews [board] [--pin p-\u2026] [--refresh] [--no-images]   (website previews; only the URL is sent; --library [--limit N] for your reading)
