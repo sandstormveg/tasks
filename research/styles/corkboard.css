@@ -93,6 +93,34 @@ body.board-mode .content { max-width: none; padding: 0; }
 .pin.pin-frame.sel .pin-grip { opacity: 1; }
 .pin.pin-frame[data-lod="0"] .frame-head { font-size: 40px; top: -60px; }
 
+/* Eight resize handles on the one selected pin: corners and edges, as in whiteboard apps.
+   Kept the same size on screen at any zoom; bigger targets for fingers. */
+.pin-h {
+  --hs: calc(11px / var(--z, 1));
+  position: absolute; width: var(--hs); height: var(--hs); z-index: 3; display: none; touch-action: none;
+  background: #fffdf7; border: calc(1.5px / var(--z, 1)) solid #e0a800; border-radius: calc(2px / var(--z, 1));
+  margin: calc(var(--hs) / -2) 0 0 calc(var(--hs) / -2);
+}
+.pin-h::after { content: ""; position: absolute; inset: calc(-8px / var(--z, 1)); }
+@media (pointer: coarse) { .pin-h { --hs: calc(16px / var(--z, 1)); } .pin-h::after { inset: calc(-12px / var(--z, 1)); } }
+.pin.sel .pin-h { display: block; }
+.multi-sel .pin-h, .multi-sel .pin.sel .pin-grip { display: none; }
+.h-nw { left: 0; top: 0; cursor: nwse-resize; }
+.h-n { left: 50%; top: 0; cursor: ns-resize; }
+.h-ne { left: 100%; top: 0; cursor: nesw-resize; }
+.h-e { left: 100%; top: 50%; cursor: ew-resize; }
+.h-s { left: 50%; top: 100%; cursor: ns-resize; }
+.h-sw { left: 0; top: 100%; cursor: nesw-resize; }
+.h-w { left: 0; top: 50%; cursor: ew-resize; }
+/* While moving or resizing, the cursor says so everywhere, and nothing else lights up under it. */
+.cork-viewport.dragging, .cork-viewport.dragging * { cursor: grabbing !important; }
+.cork-viewport.resizing, .cork-viewport.resizing * { cursor: var(--resize-cursor, nwse-resize) !important; }
+.cork-viewport.dragging .pin:hover, .cork-viewport.resizing .pin:hover { filter: none; }
+.cork-size {
+  position: absolute; z-index: 20; pointer-events: none; font: 600 12px/1 system-ui, sans-serif; font-variant-numeric: tabular-nums;
+  background: #1d1a16; color: #fff7ea; padding: 5px 7px; border-radius: 6px;
+}
+
 /* ---- strings */
 .str .str-line { fill: none; stroke-linecap: round; vector-effect: non-scaling-stroke; }
 .str .str-shadow { fill: none; stroke: rgba(0, 0, 0, 0.28); stroke-width: 4; vector-effect: non-scaling-stroke; transform: translate(1.5px, 3px); }
@@ -129,6 +157,17 @@ body.board-mode .content { max-width: none; padding: 0; }
 @keyframes str-flash { 50% { stroke: #ffd166; stroke-width: 6; } }
 .str text { font: 600 13px var(--font-ui); fill: #fff; paint-order: stroke; stroke: rgba(60, 20, 10, 0.85); stroke-width: 3.5px; pointer-events: none; }
 .str-temp { fill: none; stroke: #c62828; stroke-width: 2.6; stroke-dasharray: 6 5; vector-effect: non-scaling-stroke; }
+/* Arrows: diagram lines in ink, with a head. Never red, so they can't be mistaken for unsynthesised string. */
+.arw .arw-line { fill: none; stroke: #2f2a24; stroke-width: 2; stroke-linecap: round; vector-effect: non-scaling-stroke; }
+.arw .arw-head { fill: #2f2a24; stroke: none; }
+.arw.arw-dashed .arw-line { stroke-dasharray: 7 5; }
+.arw .arw-hit { fill: none; stroke: transparent; stroke-width: 22; vector-effect: non-scaling-stroke; pointer-events: stroke; cursor: pointer; }
+.arw.by-claude .arw-line, .arw.by-claude .arw-head { opacity: 0.85; }
+.arw.chosen .arw-line, .arw.chosen .arw-head { filter: drop-shadow(0 0 3px rgba(255, 209, 102, 0.95)); }
+.arw.flash .arw-line { animation: str-flash 0.6s ease-in-out 3; }
+:root[data-theme="dark"] .arw .arw-line, :root[data-app-theme="ink"] .arw .arw-line, :root[data-app-theme="terminal"] .arw .arw-line { stroke: #f2e6cf; }
+:root[data-theme="dark"] .arw .arw-head, :root[data-app-theme="ink"] .arw .arw-head, :root[data-app-theme="terminal"] .arw .arw-head { fill: #f2e6cf; }
+.str-temp.arw-temp { stroke: #2f2a24; stroke-dasharray: none; }
 
 /* ---- overlays */
 .cork-tools {
@@ -405,3 +444,70 @@ body.board-mode .content { max-width: none; padding: 0; }
 .board-tile-cork .bt-primer.on { background: #2a2620; color: #fffdf6; }
 .board-grid.no-preview .board-tile-cork { height: auto; background: none; padding: 10px 12px 0; }
 .board-grid.no-preview .board-tile-cork > span { box-shadow: none; border: 1px solid var(--line); }
+
+/* Diagram pins: a Mermaid flowchart drawn from its own layout. Square to the board (no tilt), on clean paper. */
+.pin.pin-diagram { background: #fffefb; }
+.pin.pin-diagram .pin-body { display: flex; flex-direction: column; padding: 18px 10px 8px; }
+.pin.pin-diagram .dgm-title { flex: none; }
+.pin .dgm-wrap { flex: 1; min-height: 0; display: flex; }
+.dgm { width: 100%; height: 100%; overflow: visible; font-family: var(--font-ui, system-ui, sans-serif); font-size: 13px; }
+.dgm-node rect, .dgm-node ellipse, .dgm-node polygon, .dgm-node path { fill: #fff8e5; stroke: #2f2a24; stroke-width: 1.4; vector-effect: non-scaling-stroke; }
+.dgm-node.dgm-diamond polygon { fill: #fdf0f0; }
+.dgm-node.dgm-database path { fill: #eef4fb; }
+.dgm-node text { fill: #2a2620; }
+.dgm-edge path { fill: none; stroke: #5b5247; stroke-width: 1.4; vector-effect: non-scaling-stroke; }
+.dgm-edge.dashed path { stroke-dasharray: 5 4; }
+.dgm-edge polygon { fill: #5b5247; }
+.dgm-edge .dgm-elabel { fill: #fffefb; stroke: #d9d0c0; stroke-width: 1; }
+.dgm-edge text { fill: #4a4238; font-size: 11px; }
+.dgm-code { font-size: 11px; white-space: pre-wrap; max-height: 60%; overflow: hidden; margin: 6px 0 0; opacity: .8; }
+.dgm-skip { flex: none; }
+.dgm-src { font-family: var(--font-mono, ui-monospace, monospace); font-size: 13px; }
+.dgm-preview { border: 1px solid var(--line, #ddd); border-radius: 8px; padding: 8px; min-height: 80px; max-height: 320px; overflow: auto; background: #fffefb; }
+.dgm-preview .dgm { height: auto; max-height: 280px; }
+:root[data-theme="dark"] .pin.pin-diagram, :root[data-theme="dark"] .dgm-preview { background: #fffefb; color: #2a2620; }
+
+/* Selecting several pins: a marquee, snap guides, the count in the selection bar. */
+.cork-draw.marquee { border: calc(1.5px / var(--z, 1)) dashed #2c5d8f; background: rgba(44, 93, 143, 0.08); border-radius: 2px; }
+.snap-guide { stroke: #d81b60; stroke-width: 1; stroke-dasharray: 4 3; vector-effect: non-scaling-stroke; }
+.cork-sel .sel-count { font-size: .85rem; padding: 0 6px; white-space: nowrap; align-self: center; }
+
+/* The map of the board, bottom right, above the dock. */
+.cork-map { position: absolute; right: 12px; bottom: 64px; z-index: 6; width: 220px; height: 140px; border-radius: 8px;
+  background: rgba(255, 253, 246, 0.94); box-shadow: 0 2px 10px rgba(0, 0, 0, 0.25); cursor: pointer; touch-action: none; overflow: hidden; }
+.cork-map svg { display: block; width: 100%; height: 100%; }
+.cork-map .map-frame { fill: rgba(140, 110, 70, 0.10); stroke: #8c6e46; stroke-width: 0.8; }
+.cork-map .map-pin { fill: #e8dcc0; stroke: #8c6e46; stroke-width: 0.5; }
+.cork-map .map-pin.sel { fill: #ffd166; }
+.cork-map .map-view { fill: rgba(44, 93, 143, 0.10); stroke: #2c5d8f; stroke-width: 1.5; }
+@media (max-width: 520px) { .cork-map { width: 160px; height: 102px; bottom: 70px; } }
+
+/* ---- question cards: an assistant asks, you tap an answer */
+.pin.pin-question { background: #fff4c2; display: flex; }
+.pin.pin-question .pin-body { display: flex; flex-direction: column; gap: 6px; }
+.pin.q-open { box-shadow: 0 0 0 3px #f2b705, 0 6px 16px rgba(0, 0, 0, 0.22); }
+.pin.q-done { background: #e8f6e9; }
+.q-head { display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; color: #5b4e40; }
+.q-badge { display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; background: #f2b705; color: #1d1a16; font-weight: 800; }
+.q-done .q-badge { background: #3c9a4a; color: #fff; }
+.q-text { flex: 1 1 auto; overflow: hidden; }
+.q-opts { display: flex; flex-wrap: wrap; gap: 6px; }
+.q-opt {
+  font: 600 13px/1.1 system-ui, sans-serif; color: #1d1a16; background: #fffdf7; border: 1.5px solid #1d1a16; border-radius: 999px;
+  min-height: 32px; padding: 4px 12px; cursor: pointer; touch-action: manipulation;
+}
+.q-opt:hover { background: #1d1a16; color: #fffdf7; }
+.q-opt:focus-visible, .q-change:focus-visible { outline: 3px solid #e0a800; outline-offset: 2px; }
+.q-other { border-style: dashed; }
+.q-ans { display: flex; flex-direction: column; gap: 2px; }
+.q-ans-label { font-size: 11px; color: #5b4e40; }
+.q-ans b { font-size: 16px; }
+.q-note { font-size: 13px; white-space: pre-line; }
+.q-foot { font-size: 11px; color: #5b4e40; }
+.q-change { font: inherit; text-decoration: underline; background: none; border: 0; padding: 0; color: inherit; cursor: pointer; }
+.cork-q { background: #f2b705; color: #1d1a16; border-color: #1d1a16; font-weight: 600; }
+/* A question about a note sits on it, with a notch pointing up at the note. */
+.pin.q-about { padding-top: 8px; }
+.pin.q-about::before { content: ""; position: absolute; left: 24px; top: -9px; border: 9px solid transparent; border-top: 0; border-bottom-color: #f2b705; }
+.pin.q-about.q-done::before { border-bottom-color: #3c9a4a; }
+.pin.q-about .q-text:empty { display: none; }

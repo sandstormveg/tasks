@@ -10,7 +10,7 @@ import { isoLocal, dayKey, deviceTimeZone, DEFAULT_ROLLOVER_HOUR } from "./dates
 import { newId } from "./ids.js";
 import { validateExperiment } from "./experiments.js";
 
-export const RECORD_TYPES = ["entry", "day", "event", "claim", "proposal", "question", "interpretation", "config", "report", "source", "board", "pin", "string", "card", "piece", "experiment"];
+export const RECORD_TYPES = ["entry", "day", "event", "claim", "proposal", "question", "interpretation", "config", "report", "source", "board", "pin", "string", "arrow", "card", "piece", "experiment"];
 
 export const ENTRY_KINDS = {
   text: "Writing",
@@ -249,9 +249,10 @@ export function validateRecord(rec) {
       break;
     case "pin":
       if (!rec.board) errors.push("pin needs its board");
-      if (!["note", "card", "source", "quote", "link", "frame"].includes(rec.kind)) errors.push(`unknown pin kind "${rec.kind}"`);
+      if (!["note", "card", "source", "quote", "link", "diagram", "question", "frame"].includes(rec.kind)) errors.push(`unknown pin kind "${rec.kind}"`);
       for (const k of ["x", "y"]) if (rec[k] != null && !Number.isFinite(rec[k])) errors.push(`pin ${k} is not a number`);
       if (rec.kind === "card" && !rec.card) errors.push("card pin needs its card");
+      if (rec.kind === "question" && (!Array.isArray(rec.options) || !rec.options.length)) errors.push("question pin needs its options");
       break;
     case "string":
       if (!rec.board || !rec.from || !rec.to) errors.push("string needs its board and both ends");
@@ -268,6 +269,12 @@ export function validateRecord(rec) {
           if (!Number.isFinite(v) || v < 0 || v > 1 || o[axis] === null) errors.push(`string ${k}.${axis} must be between 0 and 1`);
         }
       }
+      break;
+    case "arrow":
+      if (!rec.board || !rec.from || !rec.to) errors.push("arrow needs its board and both ends");
+      if (rec.from && rec.from === rec.to) errors.push("arrow joins a pin to itself");
+      if (rec.head != null && !["end", "both", "none"].includes(rec.head)) errors.push(`unknown arrow head "${rec.head}"`);
+      if (rec.style != null && !["solid", "dashed"].includes(rec.style)) errors.push(`unknown arrow style "${rec.style}"`);
       break;
     case "card":
       if (rec.source === "atlas") { if (!rec.atlas) errors.push("Atlas card needs its entry id"); }

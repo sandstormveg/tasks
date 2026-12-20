@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Living Journal steward tool — bundled from sandstormveg/Journal_system (tools/journal.mjs). inputs:152487da1e11c7e0
+// Living Journal steward tool — bundled from sandstormveg/Journal_system (tools/journal.mjs). inputs:f655a8c4e665c587
 // Do not edit here; rebuild with `npm run bundle-cli` in the app repository.
 
 // tools/journal.mjs
@@ -1177,10 +1177,19 @@ var FIELD_ORDER = {
     "url",
     "address",
     "preview",
+    "options",
+    "other",
+    "ask",
+    "about",
+    "answer",
+    "answer_note",
+    "answered",
     "author",
     "created",
     "updated"
   ],
+  // An arrow is a diagram line with a direction; it carries no synthesis, so it has no body.
+  arrow: ["id", "type", "board", "from", "to", "label", "head", "style", "author", "created", "updated"],
   string: [
     "id",
     "type",
@@ -1316,6 +1325,8 @@ function pathFor(rec) {
       return isSafeId(rec.board) ? `boards/${rec.board}/pins/${rec.id}.md` : null;
     case "string":
       return isSafeId(rec.board) ? `boards/${rec.board}/strings/${rec.id}.md` : null;
+    case "arrow":
+      return isSafeId(rec.board) ? `boards/${rec.board}/arrows/${rec.id}.md` : null;
     case "card":
       return `cards/${rec.id}.md`;
     case "piece":
@@ -1437,7 +1448,7 @@ function inferType(path2) {
   if (path2.startsWith("interpretations/")) return "interpretation";
   if (path2.startsWith("imports/")) return "report";
   if (path2.startsWith("sources/")) return "source";
-  if (path2.startsWith("boards/")) return /^boards\/[^/]+\/pins\//.test(path2) ? "pin" : /^boards\/[^/]+\/strings\//.test(path2) ? "string" : "board";
+  if (path2.startsWith("boards/")) return /^boards\/[^/]+\/pins\//.test(path2) ? "pin" : /^boards\/[^/]+\/strings\//.test(path2) ? "string" : /^boards\/[^/]+\/arrows\//.test(path2) ? "arrow" : "board";
   if (path2.startsWith("cards/")) return "card";
   if (path2.startsWith("writing/")) return "piece";
   if (path2.startsWith("experiments/")) return "experiment";
@@ -1551,7 +1562,7 @@ function validateExperiment(rec) {
 }
 
 // src/core/model.js
-var RECORD_TYPES = ["entry", "day", "event", "claim", "proposal", "question", "interpretation", "config", "report", "source", "board", "pin", "string", "card", "piece", "experiment"];
+var RECORD_TYPES = ["entry", "day", "event", "claim", "proposal", "question", "interpretation", "config", "report", "source", "board", "pin", "string", "arrow", "card", "piece", "experiment"];
 var ENTRY_KINDS = {
   text: "Writing",
   voice: "Voice note",
@@ -1675,9 +1686,10 @@ function validateRecord(rec) {
       break;
     case "pin":
       if (!rec.board) errors.push("pin needs its board");
-      if (!["note", "card", "source", "quote", "link", "frame"].includes(rec.kind)) errors.push(`unknown pin kind "${rec.kind}"`);
+      if (!["note", "card", "source", "quote", "link", "diagram", "question", "frame"].includes(rec.kind)) errors.push(`unknown pin kind "${rec.kind}"`);
       for (const k2 of ["x", "y"]) if (rec[k2] != null && !Number.isFinite(rec[k2])) errors.push(`pin ${k2} is not a number`);
       if (rec.kind === "card" && !rec.card) errors.push("card pin needs its card");
+      if (rec.kind === "question" && (!Array.isArray(rec.options) || !rec.options.length)) errors.push("question pin needs its options");
       break;
     case "string":
       if (!rec.board || !rec.from || !rec.to) errors.push("string needs its board and both ends");
@@ -1696,6 +1708,12 @@ function validateRecord(rec) {
           if (!Number.isFinite(v2) || v2 < 0 || v2 > 1 || o[axis] === null) errors.push(`string ${k2}.${axis} must be between 0 and 1`);
         }
       }
+      break;
+    case "arrow":
+      if (!rec.board || !rec.from || !rec.to) errors.push("arrow needs its board and both ends");
+      if (rec.from && rec.from === rec.to) errors.push("arrow joins a pin to itself");
+      if (rec.head != null && !["end", "both", "none"].includes(rec.head)) errors.push(`unknown arrow head "${rec.head}"`);
+      if (rec.style != null && !["solid", "dashed"].includes(rec.style)) errors.push(`unknown arrow style "${rec.style}"`);
       break;
     case "card":
       if (rec.source === "atlas") {

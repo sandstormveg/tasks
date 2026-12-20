@@ -15,8 +15,10 @@ import { icon } from "../../ui/icons.js";
 import {
   PIN_KINDS, TIERS, PIN_COLORS, makePin, makeString, synthesisPatch, unsynthesisePatch, boardParts, boardSummary,
   placeNear, tiltOf, boundsOf, framesOf, defaultSize, stringCurve, stringLook, stringAnchor, offsetFromPoint,
-  cleanStringOffset, stringLabelSpot,
-} from "../../core/boards.js";
+  cleanStringOffset, stringLabelSpot, makeArrow, arrowGeometry, arrowLook, ARROW_HEADS, isOpenQuestion, answerPatch, QUESTION_PRESETS } from "../../core/boards.js";
+import { parseFlowchart, layoutFlowchart, explodeSpec, toMermaid } from "../../core/diagram.js";
+import { arrange, snapBox, inMarquee, ALIGNMENTS, HANDLES, resizeBox, snapResize, nudgeDelta } from "../../core/arrange.js";
+import { createHistory } from "../../core/history.js";
 import { searchAtlas, refreshAtlasCard, atlasCardId, atlasRelations, spriteSvg, readable } from "../../core/atlas.js";
 import { loadAtlasIndex, loadAtlasEntry, atlasFileUrl } from "../atlas.js";
 import { checkSynthesis, curate } from "../../core/curator.js";
@@ -117,6 +119,7 @@ export async function mount(el, ctx, route, ui) {
       </div>
     </div>
     <div class="cork-hint" id="cork-hint" hidden></div>
+    <div class="cork-map" id="cork-map" hidden aria-label="Map of the board: tap to go there"></div>
     <div class="cork-sel" id="cork-sel" hidden></div>
     <div class="cork-style" id="cork-style" role="toolbar" aria-label="Style the selected pin" hidden></div>
     <div class="cork-add-menu" id="cork-add-menu" role="menu" aria-label="Add to the board" hidden>
@@ -124,13 +127,20 @@ export async function mount(el, ctx, route, ui) {
       <button type="button" role="menuitem" data-tool="source">${raw(icon("bookmark"))}<span>Source</span></button>
       <button type="button" role="menuitem" data-tool="card">${raw(icon("sparkle"))}<span>Card</span></button>
       <button type="button" role="menuitem" data-tool="image">${raw(icon("camera"))}<span>Picture</span></button>
+      <button type="button" role="menuitem" data-tool="diagram" title="A Mermaid flowchart, drawn on the board">◇<span>Diagram</span></button>
+      <button type="button" role="menuitem" data-tool="question" title="A question with answers to tap, such as Yes or No, or A, B or C">?<span>Question</span></button>
       <button type="button" role="menuitem" data-tool="frame" aria-pressed="false" title="Drag on the board to draw a frame (right-drag works any time)">${raw(icon("map"))}<span>Frame</span></button>
       <button type="button" role="menuitem" data-tool="string" aria-pressed="false" title="Tap a pin, then another, to tie red string">〰<span>String</span></button>
+      <button type="button" role="menuitem" data-tool="arrow" aria-pressed="false" title="Tap a pin, then another, to draw an arrow from the first to the second">→<span>Arrow</span></button>
     </div>
     <div class="cork-tools" role="toolbar" aria-label="Add to the board">
       <button class="btn small cork-add" data-tool="add" aria-haspopup="menu" aria-expanded="false" aria-controls="cork-add-menu" title="Add a note, source, card, picture, frame or string">${raw(icon("plus"))}<span>Add</span></button>
       <button class="btn small cork-aa" data-tool="style" aria-label="Style the selected pin: text size, colour, font, alignment, card" aria-expanded="false" title="Style the selected pin">A<small>a</small></button>
+      <button class="btn icon small" data-tool="undo" aria-label="Undo" title="Undo (Ctrl+Z)" disabled>↶</button>
+      <button class="btn icon small" data-tool="redo" aria-label="Redo" title="Redo (Ctrl+Shift+Z)" disabled>↷</button>
+      <button class="btn small cork-q" data-tool="next-question" hidden title="Go to the next question waiting for your answer"></button>
       <span class="cork-tools-gap"></span>
+      <button class="btn icon small" data-tool="map" aria-label="Map of the board" aria-pressed="false" title="Map of the board">▦</button>
       <button class="btn icon small" data-tool="board" aria-label="Board settings" title="Board settings">${raw(icon("settings"))}</button>
       <button class="btn icon small" data-tool="fit" aria-label="Fit everything" title="Fit everything">${raw(icon("compass"))}</button>
     </div>
@@ -158,7 +168,11 @@ export async function mount(el, ctx, route, ui) {
   let selected = null;
   let selectedString = null; // a string picked up: its ends can move, and its word can show
   let connectFrom = null;
-  let mode = null; // "string" or "frame" while that dock tool is on
+  let mode = null; // "string", "arrow" or "frame" while that dock tool is on
+  let selectedArrow = null; // an arrow picked up: tap it again to edit it
+  let multi = new Set(); // two or more pins selected together (Shift+click, Shift+drag a marquee, Ctrl+A)
+  let guides = []; // snap guide lines while a pin is dragged
+  const snapOn = () => { try { return localStorage.getItem("research.board-snap") !== "false"; } catch { return true; } };
   let flash = new Set();
   let inlineEditId = null;
   let inlineCreated = false;
@@ -166,6 +180,57 @@ export async function mount(el, ctx, route, ui) {
   const pinEls = new Map();
   let strRaf = 0; // a string redraw waiting for the next frame (see queueStrings)
   let strTemp = null;
+
+  // ---- undo and redo: every change to this board's pins, strings and arrows goes through `st`,
+  // which notes what each record was before and after (src/core/history.js). Cards, sources and the
+  // board itself pass straight through.
+  const history = createHistory();
+  const TRACKED = new Set(["pin", "string", "arrow"]);
+  const live = (r) => (r && !r.deleted ? r : null);
+  // A drag or resize moves the pins on screen before it saves, so it passes in what they were when it
+  // began (`before`); otherwise "before" is read from the store.
+  const st = {
+    async put(rec, opts, given) {
+      const before = given || live(ctx.store.get(rec.id));
+      const out = await ctx.store.put(rec, opts);
+      if (TRACKED.has(rec.type)) history.record(rec.id, before, ctx.store.get(rec.id) || rec);
+      renderUndo();
+      return out;
+    },
+    async putMany(recs, opts, given) {
+      const befores = recs.map((r) => given?.get(r.id) || live(ctx.store.get(r.id)));
+      const out = await ctx.store.putMany(recs, opts);
+      recs.forEach((r, i) => { if (TRACKED.has(r.type)) history.record(r.id, befores[i], ctx.store.get(r.id) || r); });
+      renderUndo();
+      return out;
+    },
+    async remove(id, opts) {
+      const before = live(ctx.store.get(id));
+      const out = await ctx.store.remove(id, opts);
+      if (before && TRACKED.has(before.type)) history.record(id, before, null);
+      renderUndo();
+      return out;
+    },
+  };
+  // Each thing you do starts its own undo step: a press or a key (anywhere, dialogs included)
+  // closes the step before, so two quick actions never merge into one.
+  const cutHistory = (e) => { if (e?.type === "keydown" && (e.key?.startsWith("Arrow") || ["Shift", "Control", "Alt", "Meta"].includes(e.key))) return; history.cut(); };
+  document.addEventListener("pointerdown", cutHistory, true);
+  document.addEventListener("keydown", cutHistory, true);
+  ui.cleanup(() => { document.removeEventListener("pointerdown", cutHistory, true); document.removeEventListener("keydown", cutHistory, true); });
+  const historyIo = { get: (id) => ctx.store.get(id), put: (r) => ctx.store.put(r), remove: (id) => ctx.store.remove(id, { reason: "undo" }), now: () => ctx.now() };
+  async function undoRedo(redo) {
+    const r = redo ? await history.redo(historyIo) : await history.undo(historyIo);
+    renderUndo();
+    if (!r) { toast(redo ? "Nothing to redo" : "Nothing to undo", { timeout: 1500 }); return; }
+    if (r.skipped.length) toast(`${redo ? "Redone" : "Undone"}, except ${r.skipped.length === 1 ? "one thing" : `${r.skipped.length} things`} changed since on another device`, { timeout: 4000 });
+  }
+  function renderUndo() {
+    const u = el.querySelector('[data-tool="undo"]');
+    const r = el.querySelector('[data-tool="redo"]');
+    if (u) u.disabled = !history.canUndo();
+    if (r) r.disabled = !history.canRedo();
+  }
 
   function load() {
     board = ctx.store.get(boardId) || board;
@@ -209,6 +274,7 @@ export async function mount(el, ctx, route, ui) {
   function frame() {
     raf = 0;
     world.style.transform = `translate3d(${cam.x}px, ${cam.y}px, 0) scale(${cam.z})`;
+    positionMapView();
     if (cam.z === zDrawn) { updateLod(); return; }
     positionSelection();
     clearTimeout(zSettle);
@@ -280,6 +346,18 @@ export async function mount(el, ctx, route, ui) {
       const a = p.address || {};
       return html`<div class="frame-head" data-drag><span class="frame-title">${p.title || "Frame"}</span>${[a.domain, a.perspective, a.scale, a.time].filter(Boolean).map((x) => html`<span class="frame-addr">${x}</span>`)}</div>`;
     }
+    if (p.kind === "question") {
+      const open = !p.answer;
+      const who = p.author && p.author !== "self" ? (isClaude(p.author) ? "Claude" : p.author) : "";
+      const asker = `${who ? `${who} asks` : "Question"}${p.about && pinById(p.about) ? " about this note" : ""}`;
+      const opts = Array.isArray(p.options) ? p.options : [];
+      return html`<div class="q-head"><span class="q-badge" aria-hidden="true">${open ? "?" : "✓"}</span><span>${open ? asker : "Answered"}</span></div>
+        ${p.title ? html`<div class="pin-title">${p.title}</div>` : ""}
+        <div class="pin-text q-text">${formatted(p.body || "")}</div>
+        ${open ? html`<div class="q-opts" role="group" aria-label="Answers">${opts.map((o, i) => html`<button type="button" class="q-opt" data-answer="${i}">${o}</button>`)}${p.other ? html`<button type="button" class="q-opt q-other" data-answer-other>Other…</button>` : ""}</div>`
+          : html`<div class="q-ans"><span class="q-ans-label">Your answer</span><b>${p.answer}</b>${p.answer_note ? html`<span class="q-note">${p.answer_note}</span>` : ""}</div>
+            <div class="q-foot">${String(p.answered || "").slice(0, 10)} · <button type="button" class="q-change" data-answer-change>Change</button></div>`}`;
+    }
     if (p.kind === "card") {
       const c = cardsById[p.card];
       return html`${cardFace(c, { label: p.title })}${lod >= 3 ? html`<div class="pin-page">${cardPage(c, pageCtx(p))}</div>` : ""}`;
@@ -300,6 +378,7 @@ export async function mount(el, ctx, route, ui) {
         ${lod >= 1 && (s?.why || p.body) ? html`<div class="pin-text">${formatted(s?.why || p.body)}</div>` : ""}
         ${lod >= 2 ? html`<div class="pin-foot"><a href="#/source/${p.source}" class="pin-open">Open in Research</a>${s?.url ? html` · <a href="${s.url}" target="_blank" rel="noopener noreferrer">Link</a>` : ""}</div>` : ""}`;
     }
+    if (p.kind === "diagram") return diagramInner(p, lod, by);
     if (p.kind === "quote") return html`${by}<blockquote class="pin-quote">${formatted(p.body)}</blockquote>${p.title ? html`<div class="pin-meta">— ${p.title}</div>` : ""}`;
     const urlLine = (u) => html`<a class="pin-meta pv-url" href="${u}" target="_blank" rel="noopener noreferrer">${u.replace(/^https?:\/\//, "").slice(0, 60)}</a>`;
     const pv = previewOf(p);
@@ -311,6 +390,57 @@ export async function mount(el, ctx, route, ui) {
     }
     if (p.kind === "link") return html`${by}<div class="pin-title">${p.title || p.url}</div>${p.url ? urlLine(p.url) : ""}${lod >= 1 && p.body ? html`<div class="pin-text">${formatted(p.body)}</div>` : ""}`;
     return html`${by}${p.title ? html`<div class="pin-title">${p.kind === "note" ? raw(renderInline(stripHeadingPrefix(p.title), { tags: false, concepts: false })) : p.title}</div>` : ""}${p.body && lod >= 1 ? html`<div class="pin-text${p.kind === "note" ? " pin-md" : ""}">${p.kind === "note" ? raw(renderMarkdown(p.body, { tags: false, concepts: false, headingOffset: 3 })) : formatted(p.body)}</div>` : ""}${!p.title && !p.body ? html`<div class="pin-text faint">Empty note</div>` : ""}${p.kind === "note" && pv && lod >= 1 ? pvStrip(pv) : ""}`;
+  }
+
+  // ---- diagrams: a Mermaid flowchart drawn as SVG from its own layout (src/core/diagram.js).
+  // Parsing and layout are cached by the text, so zooming and redrawing cost nothing new.
+  const diagramCache = new Map();
+  function diagramOf(text) {
+    const key = String(text || "");
+    let d = diagramCache.get(key);
+    if (!d) {
+      const graph = parseFlowchart(key);
+      d = { graph, layout: graph.kind === "flowchart" && graph.nodes.length ? layoutFlowchart(graph) : null };
+      if (diagramCache.size > 60) diagramCache.clear();
+      diagramCache.set(key, d);
+    }
+    return d;
+  }
+  function diagramSvg(text) {
+    const { graph, layout } = diagramOf(text);
+    if (!layout) return "";
+    const box = (id) => layout.nodes[id];
+    const pad = 10;
+    const edges = graph.edges.map((e) => {
+      const a = box(e.from);
+      const b = box(e.to);
+      const g = a && b ? arrowGeometry(a, b, { head: e.head, size: 8 }) : null;
+      if (!g) return "";
+      const lw = e.label ? e.label.length * 6.2 + 10 : 0;
+      return html`<g class="dgm-edge${e.style === "dashed" ? " dashed" : ""}"><path d="${g.d}"/>${g.heads.map((pts) => html`<polygon points="${pts}"/>`)}${e.label ? html`<rect class="dgm-elabel" x="${g.mid.x - lw / 2}" y="${g.mid.y - 9}" width="${lw}" height="18" rx="9"/><text x="${g.mid.x}" y="${g.mid.y}" text-anchor="middle" dominant-baseline="central">${e.label}</text>` : ""}</g>`;
+    });
+    const nodes = graph.nodes.map((n) => {
+      const b = box(n.id);
+      const lines = layout.lines[n.id] || [n.label];
+      const cx = b.x + b.w / 2;
+      const cy = b.y + b.h / 2;
+      const shape = n.shape === "diamond" ? html`<polygon points="${cx},${b.y} ${b.x + b.w},${cy} ${cx},${b.y + b.h} ${b.x},${cy}"/>`
+        : n.shape === "circle" ? html`<ellipse cx="${cx}" cy="${cy}" rx="${b.w / 2}" ry="${b.h / 2}"/>`
+        : n.shape === "database" ? html`<path d="M${b.x},${b.y + 7} a${b.w / 2},7 0 0,0 ${b.w},0 a${b.w / 2},7 0 0,0 ${-b.w},0 v${b.h - 14} a${b.w / 2},7 0 0,0 ${b.w},0 v${-(b.h - 14)}"/>`
+        : html`<rect x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}" rx="${n.shape === "stadium" ? b.h / 2 : n.shape === "round" ? 12 : 4}"/>`;
+      const y0 = cy - ((lines.length - 1) * 18) / 2 + (n.shape === "database" ? 4 : 0);
+      return html`<g class="dgm-node dgm-${n.shape}">${shape}<text text-anchor="middle" dominant-baseline="central">${lines.map((l, i) => html`<tspan x="${cx}" y="${y0 + i * 18}">${l}</tspan>`)}</text></g>`;
+    });
+    return html`<svg class="dgm" viewBox="${-pad} ${-pad} ${layout.w + pad * 2} ${layout.h + pad * 2}" preserveAspectRatio="xMidYMid meet" aria-hidden="true">${edges}${nodes}</svg>`;
+  }
+  function diagramInner(p, lod, by) {
+    const { graph, layout } = diagramOf(p.body);
+    const title = html`<div class="pin-title dgm-title">${p.title || "Diagram"}</div>`;
+    if (lod === 0) return html`${by}${title}`;
+    if (graph.kind === "empty") return html`${by}${title}<div class="pin-text faint">Empty diagram. Edit it to write a Mermaid flowchart.</div>`;
+    if (graph.kind !== "flowchart") return html`${by}${title}<div class="pin-text faint">Mermaid ${graph.kind} diagrams aren't drawn on the board yet; the text is kept.</div><pre class="dgm-code">${String(p.body).slice(0, 600)}</pre>`;
+    if (!layout) return html`${by}${title}<div class="pin-text faint">Nothing to draw yet.</div>`;
+    return html`${by}${title}<div class="dgm-wrap">${diagramSvg(p.body)}</div>${graph.skipped.length && lod >= 2 ? html`<div class="pin-meta dgm-skip">${graph.skipped.length} line${graph.skipped.length === 1 ? "" : "s"} not drawn</div>` : ""}`;
   }
 
   // A website preview the research tool saved (src/core/preview.js): on the pin, or on its
@@ -349,8 +479,8 @@ export async function mount(el, ctx, route, ui) {
   const atlasEntries = new Map();
 
   // Frames, notes and pictures resize from their corner (a card keeps its card shape; a picture keeps its own).
-  const resizable = (p) => p.kind === "frame" || p.kind === "note" || p.kind === "quote" || p.kind === "link" || (p.kind === "source" && !!imageOf(sourcesById[p.source]));
-  const MIN = { frame: [220, 140], note: [120, 80] };
+  const resizable = (p) => p.kind === "frame" || p.kind === "note" || p.kind === "diagram" || p.kind === "question" || p.kind === "quote" || p.kind === "link" || (p.kind === "source" && !!imageOf(sourcesById[p.source]));
+  const MIN = { frame: [220, 140], note: [120, 80], diagram: [180, 120] };
 
   function renderPin(p) {
     let node = pinEls.get(p.id);
@@ -361,11 +491,11 @@ export async function mount(el, ctx, route, ui) {
       pinsEl.appendChild(node);
     }
     const lod = inlineEditId === p.id ? Math.max(1, lodOf(p)) : lodOf(p);
-    node.className = `pin pin-${p.kind}${p.color ? ` c-${p.color}` : ""}${styleClasses(p)}${selected === p.id ? " sel" : ""}${lifted.has(p.id) ? " lift" : ""}${flash.has(p.id) ? " flash" : ""}${isClaude(p.author) ? " by-claude" : ""}`;
+    node.className = `pin pin-${p.kind}${p.color ? ` c-${p.color}` : ""}${styleClasses(p)}${selected === p.id || (multi.size > 1 && multi.has(p.id)) ? " sel" : ""}${lifted.has(p.id) ? " lift" : ""}${flash.has(p.id) ? " flash" : ""}${p.kind === "question" ? `${p.answer ? " q-done" : " q-open"}${p.about ? " q-about" : ""}` : ""}${isClaude(p.author) ? " by-claude" : ""}`;
     node.dataset.lod = lod;
-    node.style.cssText = `left:${p.x}px;top:${p.y}px;width:${p.w}px;height:${p.h}px;--tilt:${p.kind === "frame" ? 0 : tiltOf(p.id)}deg`;
+    node.style.cssText = `left:${p.x}px;top:${p.y}px;width:${p.w}px;height:${p.h}px;--tilt:${p.kind === "frame" || p.kind === "diagram" ? 0 : tiltOf(p.id)}deg`;
     if (lod === 3) node.style.setProperty("--u", (1 / cam.z).toFixed(4));
-    node.innerHTML = String(html`${p.kind !== "frame" ? html`<span class="pushpin" data-pushpin title="Drag to another pin to connect"></span>` : ""}<div class="pin-body">${pinInner(p, lod)}</div>${resizable(p) ? html`<span class="pin-grip" data-grip title="Drag to resize" aria-hidden="true"></span>` : ""}`);
+    node.innerHTML = String(html`${p.kind !== "frame" ? html`<span class="pushpin" data-pushpin title="Drag to another pin to connect"></span>` : ""}<div class="pin-body">${pinInner(p, lod)}</div>${resizable(p) ? html`<span class="pin-grip" data-grip="se" title="Drag to resize (Shift keeps the shape, Alt from the centre)" aria-hidden="true"></span>${HANDLES.filter((k) => k !== "se").map((k) => html`<span class="pin-h h-${k}" data-grip="${k}" aria-hidden="true"></span>`)}` : ""}`);
     node._lod = lod;
     if (node.querySelector("img[data-media]")) ctx.media.hydrate(node);
     sizeText(p, node);
@@ -391,11 +521,11 @@ export async function mount(el, ctx, route, ui) {
       const title = node?.querySelector("[data-inline-title]")?.value.trim() || "";
       const body = (node?.querySelector("[data-inline-body]")?.value || "").replace(/\s+$/, "");
       if (!title && !body) {
-        await ctx.store.remove(id, { reason: "empty note" });
+        await st.remove(id, { reason: "empty note" });
         return;
       }
       await savePin(p, { title: title || undefined, body, author: "self" });
-    } else if (created) await ctx.store.remove(id, { reason: "cancelled note" });
+    } else if (created) await st.remove(id, { reason: "cancelled note" });
     load();
     renderAll();
   }
@@ -490,7 +620,27 @@ export async function mount(el, ctx, route, ui) {
         }
       }
     }
-    if (temp) top.push(html`<path class="str-temp" d="M${temp.ax},${temp.ay} L${temp.bx},${temp.by}"/>`);
+    // Arrows: plain diagram lines between the cards' edges, drawn under the pins (they stop at the
+    // edges, so nothing hides them) with their tap target and label like a string's.
+    for (const a of parts.arrows || []) {
+      const from = pinById(a.from);
+      const to = pinById(a.to);
+      if (!from || !to) continue;
+      const look = arrowLook(a);
+      const g = arrowGeometry(from, to, { head: look.head, size: 12 });
+      if (!g) continue;
+      const chosen = selectedArrow === a.id;
+      const cls = `arw arw-${look.style}${isClaude(a.author) ? " by-claude" : ""}${chosen ? " chosen" : ""}${flash.has(a.id) ? " flash" : ""}`;
+      out.push(html`<g class="${cls}" data-arrow="${a.id}"><path class="arw-hit" d="${g.d}"/><path class="arw-line" d="${g.d}"/>${g.heads.map((pts) => html`<polygon class="arw-head" points="${pts}"/>`)}</g>`);
+      if (a.label) {
+        const box = labelBox(a.label, lookNow());
+        labels.push(html`<g class="str-label arw-label sl-f-${lookNow().font || "serif"}${chosen ? " chosen" : ""}" style="--str-px:${lookNow().textPx}px">
+          <rect x="${g.mid.x - box.w / 2}" y="${g.mid.y - box.h / 2}" width="${box.w}" height="${box.h}" rx="${box.h / 2}"/>
+          <text x="${g.mid.x}" y="${g.mid.y}" text-anchor="middle" dominant-baseline="central">${a.label}</text></g>`);
+      }
+    }
+    for (const g of guides) top.push(html`<line class="snap-guide" x1="${g.x1}" y1="${g.y1}" x2="${g.x2}" y2="${g.y2}"/>`);
+    if (temp) top.push(html`<path class="str-temp${temp.arrow ? " arw-temp" : ""}" d="M${temp.ax},${temp.ay} L${temp.bx},${temp.by}"/>`);
     svg.innerHTML = String(html`${out}`);
     svgTop.innerHTML = String(html`${top}`);
     labelsEl.innerHTML = String(html`${labels}${handles}`);
@@ -510,7 +660,9 @@ export async function mount(el, ctx, route, ui) {
     for (const p of order) { renderPin(p); pinsEl.appendChild(pinEls.get(p.id)); }
     renderStrings();
     renderCuratorBadge();
+    renderQuestionCount();
     renderSelection();
+    renderMap();
     if (!parts.pins.length && !mode) showHint("Empty board. Double-click to pin a note, or add a card or source below — then drag from one pin's pushpin to another (or use String) to tie red string.");
     else if (mode) showModeHint();
     else hideHint();
@@ -551,12 +703,25 @@ export async function mount(el, ctx, route, ui) {
 
   // ---- selection bar
   function renderSelection() {
+    if (multi.size > 1) {
+      selEl.hidden = false;
+      const n = multi.size;
+      const ALIGN_ICON = { left: "⇤", center: "↔", right: "⇥", top: "⤒", middle: "↕", bottom: "⤓", spread_h: "⋯", spread_v: "⋮" };
+      selEl.innerHTML = String(html`<span class="sel-count">${n} selected</span>
+        ${Object.entries(ALIGNMENTS).filter(([k]) => n >= 3 || !k.startsWith("spread")).map(([k, name]) => html`<button class="btn icon small" data-sel="align" data-how="${k}" title="${name}" aria-label="${name}">${ALIGN_ICON[k]}</button>`)}
+        <button class="btn icon small danger" data-sel="delete" aria-label="Remove ${n} from the board">${raw(icon("trash"))}</button>`);
+      selBox = null;
+      positionSelection();
+      return;
+    }
     const p = selected && pinById(selected);
     if (!p) { selEl.hidden = true; return; }
     selEl.hidden = false;
     selEl.innerHTML = String(html`
       ${p.kind === "card" ? html`<button class="btn small" data-sel="open">${raw(icon("external"))}Open</button>` : html`<button class="btn small" data-sel="zoom">${raw(icon("search"))}Zoom</button>`}
       ${p.kind !== "card" && p.kind !== "source" ? html`<button class="btn small" data-sel="edit">${raw(icon("edit"))}Edit</button>` : ""}
+      ${p.kind === "diagram" ? html`<button class="btn small" data-sel="explode" title="Turn this diagram into notes and arrows you can move">Explode</button>` : ""}
+      ${p.kind === "frame" ? html`<button class="btn small" data-sel="collapse" title="Write the notes and arrows in this frame as a Mermaid diagram">To diagram</button>` : ""}
       ${p.kind !== "frame" ? html`<button class="btn small ${connectFrom ? "primary" : ""}" data-sel="connect">〰 Connect</button>` : ""}
       <button class="btn icon small danger" data-sel="delete" aria-label="Remove from board">${raw(icon("trash"))}</button>`);
     selBox = null;
@@ -565,7 +730,8 @@ export async function mount(el, ctx, route, ui) {
   // The bar's size only changes when it's re-rendered, so it's measured then, not on every frame.
   let selBox = null;
   function positionSelection() {
-    const p = selected && pinById(selected);
+    const ids = selectionIds();
+    const p = ids.length > 1 ? boundsOf(ids.map(pinById).filter(Boolean)) : selected && pinById(selected);
     if (!p || selEl.hidden) return;
     const r = vpRect();
     const b = (selBox ||= { w: selEl.offsetWidth, h: selEl.offsetHeight });
@@ -584,10 +750,36 @@ export async function mount(el, ctx, route, ui) {
     lifted = ids;
     for (const [pid, node] of pinEls) node.classList.toggle("lift", lifted.has(pid));
   }
+  const selectionIds = () => (multi.size > 1 ? [...multi] : selected ? [selected] : []);
+  function paintSelection() {
+    vp.classList.toggle("multi-sel", multi.size > 1);
+    const ids = new Set(selectionIds());
+    for (const [pid, node] of pinEls) node.classList.toggle("sel", ids.has(pid));
+  }
+  // Shift+click adds a pin to the selection, or takes it out again.
+  function toggleInSelection(id) {
+    const ids = new Set(selectionIds());
+    if (ids.has(id)) ids.delete(id); else ids.add(id);
+    if (ids.size <= 1) { select([...ids][0] || null); return; }
+    selectMany([...ids], id);
+  }
+  function selectMany(ids, lead = ids[0]) {
+    const list = ids.filter((id) => pinById(id));
+    if (list.length <= 1) { select(list[0] || null); return; }
+    select(lead);
+    multi = new Set(list);
+    paintSelection();
+    applyLift(new Set(list));
+    renderSelection();
+    renderStyle();
+  }
   function select(id) {
-    const hadString = !!selectedString;
+    const hadString = !!selectedString || !!selectedArrow;
     selected = id;
     selectedString = null;
+    selectedArrow = null;
+    multi = new Set();
+    vp.classList.remove("multi-sel");
     for (const [pid, node] of pinEls) node.classList.toggle("sel", pid === id);
     applyLift(liftFor(id));
     renderSelection();
@@ -599,6 +791,8 @@ export async function mount(el, ctx, route, ui) {
   function selectString(id) {
     const hadString = !!selectedString;
     selected = null;
+    selectedArrow = null;
+    multi = new Set();
     selectedString = id;
     for (const node of pinEls.values()) node.classList.remove("sel");
     applyLift(new Set());
@@ -608,11 +802,25 @@ export async function mount(el, ctx, route, ui) {
     if (id && !hadString) showHint("Drag either of its ends to move where it's tied, or tap it again to say how they connect. Esc lets go.", { timeout: 6000 });
   }
 
+  // An arrow is picked up like a string: tap once to take hold, again to edit it.
+  function selectArrow(id) {
+    selected = null;
+    selectedString = null;
+    multi = new Set();
+    selectedArrow = id;
+    for (const node of pinEls.values()) node.classList.remove("sel");
+    applyLift(new Set());
+    renderSelection();
+    renderStyle();
+    renderStrings();
+    if (id) showHint("Tap the arrow again to label it, turn it round or change its ends. Delete removes it; Esc lets go.", { timeout: 5000 });
+  }
+
   // ---- saving
   const now = () => ctx.now();
-  async function savePin(p, patch) {
+  async function savePin(p, patch, before) {
     const cur = ctx.store.get(p.id) || p;
-    await ctx.store.put({ ...cur, ...patch, updated: now() });
+    await st.put({ ...cur, ...patch, updated: now() }, undefined, before);
   }
   async function addPin(fields, { near = null, at = null } = {}) {
     const size = defaultSize(fields.kind);
@@ -620,7 +828,7 @@ export async function mount(el, ctx, route, ui) {
     const c = viewCenter();
     const spot = at ? { x: at.x - size.w / 2, y: at.y - size.h / 2 } : anchor ? placeNear(parts.pins, { anchor, ...size }) : placeNear(parts.pins.filter((p) => Math.abs(p.x - c.x) < 1200 && Math.abs(p.y - c.y) < 900), { anchor: { x: c.x - size.w / 2, y: c.y - size.h / 2, ...size }, ...size });
     const pin = makePin({ board: boardId, ...spot, ...fields }, { now: now() });
-    await ctx.store.put(pin);
+    await st.put(pin);
     select(pin.id);
     return pin;
   }
@@ -628,8 +836,16 @@ export async function mount(el, ctx, route, ui) {
     if (!from || !to || from === to) return;
     const dup = parts.strings.find((s) => (s.from === from && s.to === to) || (s.from === to && s.to === from));
     if (dup) { toast("They're already connected"); openString(dup.id); return; }
-    await ctx.store.put(makeString({ board: boardId, from, to }, { now: now() }));
+    await st.put(makeString({ board: boardId, from, to }, { now: now() }));
     toast("Red string tied — tap it when you can say how they connect", { timeout: 3200 });
+  }
+  // An arrow says one thing leads to another. Two arrows the same way are one too many;
+  // the other way round is a different statement, so it's allowed.
+  async function connectArrow(from, to) {
+    if (!from || !to || from === to) return;
+    const dup = (parts.arrows || []).find((a) => a.from === from && a.to === to);
+    if (dup) { toast("There's already an arrow that way"); selectArrow(dup.id); return; }
+    await st.put(makeArrow({ board: boardId, from, to }, { now: now() }));
   }
 
   // ---- pointer handling: pan, pinch, drag pins, draw string, tap
@@ -640,7 +856,7 @@ export async function mount(el, ctx, route, ui) {
   vp.addEventListener("pointerdown", (e) => {
     const right = e.pointerType === "mouse" && e.button === 2;
     if (e.button !== 0 && e.pointerType === "mouse" && !right) return;
-    if (e.target.closest("a, input, textarea, select, button:not([data-pushpin])")) return;
+    if (e.target.closest("a, input, textarea, select, [contenteditable], [data-inline-editor], button:not([data-pushpin])")) return;
     if (e.target.closest(".pin[data-lod='3'] .pin-page")) return; // a card's page scrolls like a page
     vp.setPointerCapture?.(e.pointerId);
     cancelAnimationFrame(anim);
@@ -668,13 +884,22 @@ export async function mount(el, ctx, route, ui) {
         return;
       }
     }
-    if (e.target.closest("[data-grip]") && pinNode) {
+    const gripNode = e.target.closest("[data-grip]");
+    if (gripNode && pinNode) {
       const p = pinById(pinNode.dataset.id);
       select(p.id);
-      gesture = { type: "resize", id: p.id, x0: e.clientX, y0: e.clientY, w: p.w, h: p.h, ratio: p.kind === "source" ? (p.h - 34) / p.w : 0 };
+      history.cut();
+      // A picture keeps its own shape (its caption strip, 34 high, isn't part of it).
+      gesture = { type: "resize", id: p.id, before: structuredClone(ctx.store.get(p.id) || p), handle: gripNode.dataset.grip || "se", x0: e.clientX, y0: e.clientY, start: { x: p.x, y: p.y, w: p.w, h: p.h }, picture: p.kind === "source" };
+      vp.classList.add("resizing");
+      vp.style.setProperty("--resize-cursor", getComputedStyle(gripNode).cursor);
       return;
     }
     // In String mode a whole pin is its pushpin: drag to another pin, or tap one then the other.
+    if (pinNode && mode === "arrow") {
+      gesture = { type: "string", arrow: true, from: pinNode.dataset.id, x0: e.clientX, y0: e.clientY };
+      return;
+    }
     if (pinNode && (e.target.closest("[data-pushpin]") || (mode === "string" && pinById(pinNode.dataset.id)?.kind !== "frame"))) {
       gesture = { type: "string", from: pinNode.dataset.id, x0: e.clientX, y0: e.clientY };
       return;
@@ -684,13 +909,30 @@ export async function mount(el, ctx, route, ui) {
       const isFrame = p.kind === "frame";
       // A frame moves by its title bar, or from anywhere inside once it's selected (so an unselected
       // frame still lets you pan the board by dragging inside it); it carries what's in it.
+      // Shift+drag inside a frame still draws a marquee, as on the bare board.
+      if (isFrame && e.shiftKey && !e.target.closest("[data-drag]") && selected !== p.id) { gesture = { type: "marquee", x0: e.clientX, y0: e.clientY, add: new Set(selectionIds()) }; return; }
       if (isFrame && !e.target.closest("[data-drag]") && selected !== p.id) { gesture = { type: "pan", x0: e.clientX, y0: e.clientY, cam: { ...cam }, moved: false, frameTap: p.id }; return; }
-      const carry = isFrame ? parts.pins.filter((q) => q.id !== p.id && framesOf(q, parts.pins).some((f) => f.id === p.id)).map((q) => ({ q, x: q.x, y: q.y })) : [];
-      gesture = { type: "pin", id: p.id, x0: e.clientX, y0: e.clientY, px: p.x, py: p.y, moved: false, carry };
+      // What moves with it: a frame's contents, and the rest of the selection (with their frames' contents).
+      const group = multi.size > 1 && multi.has(p.id) ? [...multi] : [p.id];
+      const moving = new Set(group);
+      for (const id of group) {
+        const g = pinById(id);
+        if (g?.kind === "frame") for (const q of parts.pins) if (q.id !== g.id && framesOf(q, parts.pins).some((f) => f.id === g.id)) moving.add(q.id);
+      }
+      for (const q of parts.pins) if (q.kind === "question" && q.about && moving.has(q.about)) moving.add(q.id);
+      moving.delete(p.id);
+      const carry = [...moving].map((id) => pinById(id)).filter(Boolean).map((q) => ({ q, x: q.x, y: q.y }));
+      history.cut();
+      const before = new Map([p, ...carry.map((c) => c.q)].map((q) => [q.id, structuredClone(ctx.store.get(q.id) || q)]));
+      gesture = { type: "pin", id: p.id, x0: e.clientX, y0: e.clientY, px: p.x, py: p.y, moved: false, carry, before, shift: e.shiftKey };
       if (!isFrame) applyLift(new Set([...liftFor(selected), p.id]));
       return;
     }
     if (strNode) { gesture = { type: "tap-string", id: strNode.dataset.string, x0: e.clientX, y0: e.clientY }; return; }
+    // Shift+drag on the board draws a marquee: what it touches is selected together.
+    if (e.shiftKey && !e.target.closest("[data-arrow]")) { gesture = { type: "marquee", x0: e.clientX, y0: e.clientY, add: new Set(selectionIds()) }; return; }
+    const arwNode = e.target.closest("[data-arrow]");
+    if (arwNode) { gesture = { type: "tap-arrow", id: arwNode.dataset.arrow, x0: e.clientX, y0: e.clientY }; return; }
     gesture = { type: "pan", x0: e.clientX, y0: e.clientY, cam: { ...cam }, moved: false };
   });
 
@@ -701,7 +943,8 @@ export async function mount(el, ctx, route, ui) {
   }
   ui.cleanup(() => cancelAnimationFrame(strRaf));
 
-  vp.addEventListener("pointermove", (e) => {
+  vp.addEventListener("pointermove", onPointerMove);
+  function onPointerMove(e) {
     if (!pointers.has(e.pointerId)) return;
     pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
     if (!gesture) return;
@@ -727,10 +970,15 @@ export async function mount(el, ctx, route, ui) {
       applyCam();
     } else if (gesture.type === "pin") {
       if (!gesture.moved && Math.abs(dx) + Math.abs(dy) < 6) return;
+      if (!gesture.moved) vp.classList.add("dragging");
       gesture.moved = true;
+      gesture.last = e;
+      edgeScroll(e);
       const p = pinById(gesture.id);
-      const nx = Math.round(gesture.px + dx / cam.z);
-      const ny = Math.round(gesture.py + dy / cam.z);
+      // Shift while dragging keeps the move straight: across or up and down, whichever is further.
+      const lock = e.shiftKey ? (Math.abs(dx) >= Math.abs(dy) ? "x" : "y") : null;
+      const nx = Math.round(gesture.px + (lock === "y" ? 0 : dx) / cam.z);
+      const ny = Math.round(gesture.py + (lock === "x" ? 0 : dy) / cam.z);
       // Velocity in board units per ~frame, smoothed, for the strings' sway.
       const now = performance.now();
       const dt = Math.max(8, now - (gesture.t || now - 16));
@@ -739,22 +987,52 @@ export async function mount(el, ctx, route, ui) {
       gesture.vy = 0.6 * (gesture.vy || 0) + 0.4 * (ny - p.y) * k;
       gesture.t = now;
       sway = { ids: new Set([p.id, ...gesture.carry.map((c) => c.q.id)]), vx: gesture.vx * 6, vy: gesture.vy * 6 };
-      p.x = nx;
-      p.y = ny;
-      for (const c of gesture.carry) { c.q.x = Math.round(c.x + dx / cam.z); c.q.y = Math.round(c.y + dy / cam.z); }
+      // Snap to the pins around it (Alt moves freely); everything it carries moves by the same amount.
+      let sx = nx;
+      let sy = ny;
+      guides = [];
+      if (snapOn() && !e.altKey) {
+        const skip = new Set([p.id, ...gesture.carry.map((c) => c.q.id)]);
+        const near = parts.pins.filter((q) => !skip.has(q.id) && Math.abs(q.x - nx) < 1600 && Math.abs(q.y - ny) < 1200);
+        const snap = snapBox({ x: nx, y: ny, w: p.w, h: p.h }, near, 6 / cam.z);
+        sx = Math.round(nx + snap.dx);
+        sy = Math.round(ny + snap.dy);
+        guides = snap.guides;
+      }
+      p.x = sx;
+      p.y = sy;
+      for (const c of gesture.carry) { c.q.x = Math.round(c.x + (sx - gesture.px)); c.q.y = Math.round(c.y + (sy - gesture.py)); }
       for (const q of [p, ...gesture.carry.map((c) => c.q)]) { const n = pinEls.get(q.id); n.style.left = `${q.x}px`; n.style.top = `${q.y}px`; }
       queueStrings();
     } else if (gesture.type === "resize") {
       const p = pinById(gesture.id);
       const [mw, mh] = MIN[p.kind] || MIN.note;
-      p.w = Math.max(mw, Math.round(gesture.w + dx / cam.z));
-      p.h = gesture.ratio ? Math.round(p.w * gesture.ratio) + 34 : Math.max(mh, Math.round(gesture.h + dy / cam.z));
+      const st0 = gesture.start;
+      const cap = gesture.picture ? 34 : 0;
+      // Shift keeps the shape (a picture always does), Alt resizes from the centre,
+      // and Ctrl or Cmd turns snapping off for this drag.
+      const keepRatio = e.shiftKey || gesture.picture;
+      const fromCenter = e.altKey;
+      let box = resizeBox({ ...st0, h: st0.h - cap }, gesture.handle, dx / cam.z, dy / cam.z, { keepRatio, fromCenter, min: [mw, Math.max(20, mh - cap)] });
+      box.h += cap;
+      guides = [];
+      if (snapOn() && !keepRatio && !fromCenter && !(e.ctrlKey || e.metaKey)) {
+        const near = parts.pins.filter((q) => q.id !== p.id && Math.abs(q.x - box.x) < 1600 && Math.abs(q.y - box.y) < 1200);
+        const snapped = snapResize(box, gesture.handle, near, 6 / cam.z);
+        if (snapped.box.w >= mw && snapped.box.h >= mh) { box = snapped.box; guides = snapped.guides; }
+      }
+      Object.assign(p, { x: Math.round(box.x), y: Math.round(box.y), w: Math.round(box.w), h: Math.round(box.h) });
       const n = pinEls.get(p.id);
-      n.style.width = `${p.w}px`;
-      n.style.height = `${p.h}px`;
+      Object.assign(n.style, { left: `${p.x}px`, top: `${p.y}px`, width: `${p.w}px`, height: `${p.h}px` });
       sizeText(p, n);
       gesture.moved = true;
+      showSize(e, `${p.w} × ${p.h}`);
       queueStrings();
+    } else if (gesture.type === "marquee") {
+      const r = drawRect(gesture, e);
+      Object.assign(drawEl.style, { left: `${r.x}px`, top: `${r.y}px`, width: `${r.w}px`, height: `${r.h}px` });
+      drawEl.classList.add("marquee");
+      drawEl.hidden = Math.abs(dx) + Math.abs(dy) < 6;
     } else if (gesture.type === "frame-draw") {
       const r = drawRect(gesture, e);
       Object.assign(drawEl.style, { left: `${r.x}px`, top: `${r.y}px`, width: `${r.w}px`, height: `${r.h}px` });
@@ -769,11 +1047,11 @@ export async function mount(el, ctx, route, ui) {
     } else if (gesture.type === "string") {
       const a = pinById(gesture.from);
       const w = toWorld(e.clientX, e.clientY);
-      queueStrings({ ax: a.x + a.w / 2, ay: a.y + 10, bx: w.x, by: w.y });
-      const over = document.elementFromPoint(e.clientX, e.clientY)?.closest(".pin:not(.pin-frame)");
+      queueStrings(gesture.arrow ? { ax: a.x + a.w / 2, ay: a.y + a.h / 2, bx: w.x, by: w.y, arrow: true } : { ax: a.x + a.w / 2, ay: a.y + 10, bx: w.x, by: w.y });
+      const over = document.elementFromPoint(e.clientX, e.clientY)?.closest(gesture.arrow ? ".pin" : ".pin:not(.pin-frame)");
       for (const n of pinEls.values()) n.classList.toggle("target", n === over && over.dataset.id !== gesture.from);
     }
-  });
+  }
 
   async function endPointer(e) {
     if (!pointers.has(e.pointerId)) return;
@@ -799,6 +1077,19 @@ export async function mount(el, ctx, route, ui) {
       }
       return;
     }
+    if (g.type === "marquee") {
+      drawEl.hidden = true;
+      drawEl.classList.remove("marquee");
+      const r = drawRect(g, e);
+      if (r.w < 4 && r.h < 4) return;
+      // Cards and notes it touches; a frame only when it's wholly inside (else every drag would catch the frame you're in).
+      const touched = inMarquee(r, parts.pins.filter((q) => q.kind !== "frame"));
+      const framed = inMarquee(r, parts.pins.filter((q) => q.kind === "frame"), { inside: true });
+      const ids = [...new Set([...g.add, ...touched, ...framed])];
+      selectMany(ids);
+      if (ids.length > 1) showHint(`${ids.length} selected: drag any of them to move them together, or line them up above.`, { timeout: 4000 });
+      return;
+    }
     if (g.type === "frame-draw") {
       drawEl.hidden = true;
       const tap = Math.abs(e.clientX - g.x0) + Math.abs(e.clientY - g.y0) < 8;
@@ -810,7 +1101,8 @@ export async function mount(el, ctx, route, ui) {
       return;
     }
     if (g.type === "resize") {
-      if (g.moved) { const p = pinById(g.id); await savePin(p, { w: p.w, h: p.h }); curated = null; renderStrings(); }
+      endDragLook();
+      if (g.moved) { const p = pinById(g.id); await savePin(p, { x: p.x, y: p.y, w: p.w, h: p.h }, g.before); history.cut(); curated = null; renderStrings(); }
       return;
     }
     if (g.type === "tap-string") {
@@ -825,9 +1117,27 @@ export async function mount(el, ctx, route, ui) {
       if (s) {
         const field = g.end === "from" ? "from_offset" : "to_offset";
         const fresh = cleanStringOffset(s[field]);
-        await ctx.store.put({ ...ctx.store.get(s.id), [field]: fresh, updated: now() });
+        await st.put({ ...ctx.store.get(s.id), [field]: fresh, updated: now() });
       }
       renderStrings();
+      return;
+    }
+    if (g.type === "tap-arrow") {
+      if (Math.abs(e.clientX - g.x0) + Math.abs(e.clientY - g.y0) < 8) {
+        if (selectedArrow === g.id) openArrow(g.id);
+        else selectArrow(g.id);
+      }
+      return;
+    }
+    if (g.type === "string" && g.arrow) {
+      for (const n of pinEls.values()) n.classList.remove("target");
+      const over = document.elementFromPoint(e.clientX, e.clientY)?.closest(".pin");
+      renderStrings();
+      if (over && over.dataset.id !== g.from) await connectArrow(g.from, over.dataset.id);
+      else if (Math.abs(e.clientX - g.x0) + Math.abs(e.clientY - g.y0) < 8) {
+        if (connectFrom && connectFrom !== g.from) { const from = connectFrom; connectFrom = null; await connectArrow(from, g.from); select(g.from); showModeHint(); }
+        else { connectFrom = g.from; select(g.from); showHint("Now tap the pin the arrow points to."); }
+      }
       return;
     }
     if (g.type === "string") {
@@ -843,14 +1153,19 @@ export async function mount(el, ctx, route, ui) {
       return;
     }
     if (g.type === "pin") {
+      endDragLook();
       if (g.moved) {
+        guides = [];
         settleStrings({ vx: sway.vx, vy: sway.vy });
-        applyLift(liftFor(selected));
+        applyLift(multi.size > 1 ? new Set(multi) : liftFor(selected));
         const p = pinById(g.id);
-        await savePin(p, { x: p.x, y: p.y });
-        for (const c of g.carry) await savePin(c.q, { x: c.q.x, y: c.q.y });
+        // One save for everything that moved, so one Undo puts it all back.
+        const t = now();
+        await st.putMany([p, ...g.carry.map((c) => c.q)].map((q) => ({ ...(ctx.store.get(q.id) || q), x: q.x, y: q.y, updated: t })), undefined, g.before);
+        history.cut();
         return;
       }
+      if (g.shift) { toggleInSelection(g.id); return; }
       if (connectFrom && connectFrom !== g.id) { const from = connectFrom; connectFrom = null; hideHint(); await connect(from, g.id); select(g.id); return; }
       const t = performance.now();
       // Double-tap: a card or note flies open; a frame's title badge opens its name and address to edit.
@@ -860,7 +1175,106 @@ export async function mount(el, ctx, route, ui) {
     }
   }
   vp.addEventListener("pointerup", endPointer);
-  vp.addEventListener("pointercancel", (e) => { pointers.delete(e.pointerId); gesture = null; renderStrings(); });
+  vp.addEventListener("pointercancel", (e) => { pointers.delete(e.pointerId); cancelGesture(); });
+
+  // ---- whiteboard conventions for moving and resizing
+  // Escape (or a cancelled touch) while dragging or resizing puts everything back where it was;
+  // nothing is saved, so there's nothing to undo.
+  function cancelGesture() {
+    const g = gesture;
+    gesture = null;
+    endDragLook();
+    if (g?.type === "pin" && g.moved) {
+      const p = pinById(g.id);
+      if (p) { p.x = g.px; p.y = g.py; }
+      for (const c of g.carry) { c.q.x = c.x; c.q.y = c.y; }
+      for (const q of [p, ...g.carry.map((c) => c.q)]) if (q) renderPin(q);
+      applyLift(liftFor(selected));
+    } else if (g?.type === "resize" && g.moved) {
+      const p = pinById(g.id);
+      if (p) { Object.assign(p, g.start); renderPin(p); }
+    } else if (g?.type === "marquee" || g?.type === "frame-draw") {
+      drawEl.hidden = true;
+      drawEl.classList.remove("marquee");
+    }
+    guides = [];
+    renderStrings();
+    return !!g;
+  }
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && gesture && gesture.type !== "pan" && gesture.type !== "pinch" && cancelGesture()) { e.preventDefault(); e.stopPropagation(); }
+  }, true);
+  ui.cleanup(() => cancelAnimationFrame(edgeRaf));
+
+  // Dragging a pin near the edge of the board scrolls it, so you can carry a pin further than the screen.
+  let edgeRaf = 0;
+  function edgeScroll(e) {
+    const r = vpRect();
+    const zone = 40;
+    const speed = (d) => (d < zone ? Math.round(((zone - d) / zone) * 14) : 0);
+    const vx = speed(e.clientX - r.left) - speed(r.right - e.clientX);
+    const vy = speed(e.clientY - r.top) - speed(r.bottom - e.clientY);
+    cancelAnimationFrame(edgeRaf);
+    if (!vx && !vy) return;
+    edgeRaf = requestAnimationFrame(() => {
+      if (gesture?.type !== "pin" || !gesture.last) return;
+      cam = { ...cam, x: cam.x + vx, y: cam.y + vy };
+      // The pin stays under the pointer: the drag's start moves with the board.
+      gesture.x0 += vx;
+      gesture.y0 += vy;
+      applyCam();
+      onPointerMove(gesture.last);
+    });
+  }
+
+  // The size while you resize, next to the pointer.
+  const sizeEl = document.createElement("div");
+  sizeEl.className = "cork-size";
+  sizeEl.hidden = true;
+  vp.appendChild(sizeEl);
+  function showSize(e, text) {
+    const r = vpRect();
+    sizeEl.textContent = text;
+    sizeEl.style.left = `${e.clientX - r.left + 14}px`;
+    sizeEl.style.top = `${e.clientY - r.top + 14}px`;
+    sizeEl.hidden = false;
+  }
+  function endDragLook() {
+    cancelAnimationFrame(edgeRaf);
+    sizeEl.hidden = true;
+    vp.classList.remove("dragging", "resizing");
+  }
+
+  // Arrow keys nudge what's selected: 1 at a time, 10 with Shift. A run of nudges is one undo.
+  // With nothing selected they move around the board, as before.
+  let nudgeAt = 0;
+  let nudging = Promise.resolve();
+  // Held keys repeat fast: each nudge waits for the one before, so saves land (and undo records them) in order.
+  function nudge(key, big) {
+    if (!nudgeDelta(key, big) || !selectionIds().length) return false;
+    nudging = nudging.then(() => nudgeNow(key, big)).catch((err) => console.error(err));
+    return true;
+  }
+  async function nudgeNow(key, big) {
+    const d = nudgeDelta(key, big);
+    const ids = selectionIds();
+    if (!d || !ids.length) return false;
+    const moving = new Set(ids);
+    for (const id of ids) {
+      const g = pinById(id);
+      if (g?.kind === "frame") for (const q of parts.pins) if (q.id !== g.id && framesOf(q, parts.pins).some((f) => f.id === g.id)) moving.add(q.id);
+    }
+    for (const q of parts.pins) if (q.kind === "question" && q.about && moving.has(q.about)) moving.add(q.id);
+    const t = performance.now();
+    if (t - nudgeAt > 1000) history.cut();
+    nudgeAt = t;
+    const stamp = now();
+    const recs = [...moving].map((id) => ctx.store.get(id) || pinById(id)).filter(Boolean).map((q) => ({ ...q, x: q.x + d[0], y: q.y + d[1], updated: stamp }));
+    for (const r of recs) if (pinById(r.id)) renderPin({ ...pinById(r.id), x: r.x, y: r.y });
+    queueStrings();
+    await st.putMany(recs);
+    return true;
+  }
 
   vp.addEventListener("wheel", (e) => {
     if (e.target.closest("[data-inline-editor]")) return;
@@ -879,14 +1293,81 @@ export async function mount(el, ctx, route, ui) {
     const r = vpRect();
     if (e.key === "+" || e.key === "=") zoomAt(r.width / 2, r.height / 2, 1.25);
     else if (e.key === "-") zoomAt(r.width / 2, r.height / 2, 0.8);
+    else if (e.key.startsWith("Arrow") && selectionIds().length) { nudge(e.key, e.shiftKey); }
     else if (e.key === "ArrowLeft") { cam.x += step; applyCam(); }
     else if (e.key === "ArrowRight") { cam.x -= step; applyCam(); }
     else if (e.key === "ArrowUp") { cam.y += step; applyCam(); }
     else if (e.key === "ArrowDown") { cam.y -= step; applyCam(); }
     else if (e.key === "Escape") { setAddOpen(false); select(null); connectFrom = null; if (mode) setMode(null); else hideHint(); }
-    else if (e.key === "Delete" || e.key === "Backspace") { if (selectedString) removeString(selectedString); else if (selected) removePin(selected); }
+    else if (e.key === "Delete" || e.key === "Backspace") { if (selectedArrow) removeArrow(selectedArrow); else if (selectedString) removeString(selectedString); else if (multi.size > 1) removeMany([...multi]); else if (selected) removePin(selected); }
     else return;
     e.preventDefault();
+  });
+
+  // ---- the map: the whole board in a corner, with the part you're looking at outlined.
+  // Tap or drag on it to go there. On or off per device.
+  const mapEl = el.querySelector("#cork-map");
+  const MAP_W = 220;
+  const MAP_H = 140;
+  let mapT = null; // board → map transform
+  const mapShown = () => { try { return localStorage.getItem("research.board-map") === "true"; } catch { return false; } };
+  function toggleMap() {
+    try { localStorage.setItem("research.board-map", String(!mapShown())); } catch { /* per-device only */ }
+    renderMap();
+  }
+  function renderMap() {
+    const on = mapShown() && parts.pins.length > 0;
+    mapEl.hidden = !on;
+    const btn = el.querySelector('[data-tool="map"]');
+    if (btn) { btn.classList.toggle("on", mapShown()); btn.setAttribute("aria-pressed", String(mapShown())); }
+    if (!on) return;
+    const b = boundsOf(parts.pins);
+    const pad = 8;
+    const k = Math.min((MAP_W - 2 * pad) / Math.max(1, b.w), (MAP_H - 2 * pad) / Math.max(1, b.h));
+    mapT = { k, ox: (MAP_W - b.w * k) / 2 - b.x * k, oy: (MAP_H - b.h * k) / 2 - b.y * k };
+    const r = (v) => Math.round(v * 10) / 10;
+    const box = (q) => ({ x: r(mapT.ox + q.x * k), y: r(mapT.oy + q.y * k), w: r(Math.max(1.5, q.w * k)), h: r(Math.max(1.5, q.h * k)) });
+    const sel = new Set(selectionIds());
+    mapEl.innerHTML = String(html`<svg viewBox="0 0 ${MAP_W} ${MAP_H}" width="${MAP_W}" height="${MAP_H}">
+      ${parts.pins.filter((q) => q.kind === "frame").map((q) => { const m = box(q); return html`<rect class="map-frame" x="${m.x}" y="${m.y}" width="${m.w}" height="${m.h}"/>`; })}
+      ${parts.pins.filter((q) => q.kind !== "frame").map((q) => { const m = box(q); return html`<rect class="map-pin${sel.has(q.id) ? " sel" : ""}" x="${m.x}" y="${m.y}" width="${m.w}" height="${m.h}"/>`; })}
+      <rect class="map-view" data-map-view x="0" y="0" width="0" height="0"/></svg>`);
+    positionMapView();
+  }
+  function positionMapView() {
+    if (!mapT || mapEl.hidden) return;
+    const v = mapEl.querySelector("[data-map-view]");
+    if (!v) return;
+    const rr = vpRect();
+    const x0 = -cam.x / cam.z;
+    const y0 = -cam.y / cam.z;
+    v.setAttribute("x", (mapT.ox + x0 * mapT.k).toFixed(1));
+    v.setAttribute("y", (mapT.oy + y0 * mapT.k).toFixed(1));
+    v.setAttribute("width", ((rr.width / cam.z) * mapT.k).toFixed(1));
+    v.setAttribute("height", ((rr.height / cam.z) * mapT.k).toFixed(1));
+  }
+  function mapGo(e) {
+    if (!mapT) return;
+    const m = mapEl.getBoundingClientRect();
+    const wx = ((e.clientX - m.left) * (MAP_W / m.width) - mapT.ox) / mapT.k;
+    const wy = ((e.clientY - m.top) * (MAP_H / m.height) - mapT.oy) / mapT.k;
+    const rr = vpRect();
+    cam = { ...cam, x: rr.width / 2 - wx * cam.z, y: rr.height / 2 - wy * cam.z };
+    applyCam();
+  }
+  let mapDrag = false;
+  mapEl.addEventListener("pointerdown", (e) => { e.stopPropagation(); mapDrag = true; mapEl.setPointerCapture?.(e.pointerId); mapGo(e); });
+  mapEl.addEventListener("pointermove", (e) => { if (mapDrag) mapGo(e); });
+  mapEl.addEventListener("pointerup", () => { mapDrag = false; });
+  mapEl.addEventListener("pointercancel", () => { mapDrag = false; });
+
+  // Undo, redo and select-all work anywhere on the board, except while you're typing.
+  el.addEventListener("keydown", (e) => {
+    if (!(e.ctrlKey || e.metaKey) || e.target.closest("input, textarea, select, [contenteditable], dialog")) return;
+    const k = e.key.toLowerCase();
+    if (k === "z") { e.preventDefault(); undoRedo(e.shiftKey); }
+    else if (k === "y") { e.preventDefault(); undoRedo(true); }
+    else if (k === "a") { e.preventDefault(); selectMany(parts.pins.filter((q) => q.kind !== "frame").map((q) => q.id)); }
   });
 
   // ---- modes: String (tap a pin, then another) and Frame (drag to draw); tap the tool again to finish
@@ -897,15 +1378,16 @@ export async function mount(el, ctx, route, ui) {
   }
   function showModeHint() {
     if (mode === "string") showHint("String: tap a pin, then another, to tie red string — or drag between them. Tap String again to finish.");
+    else if (mode === "arrow") showHint("Arrow: tap a pin, then the pin it points to — or drag from one to the other. Tap Arrow again to finish.");
     else if (mode === "frame") showHint("Drag on the board to draw a frame, or tap to drop one. (Right-drag draws a frame any time.)");
   }
   function setMode(m) {
     mode = m && mode !== m ? m : null;
     connectFrom = null;
-    for (const b of el.querySelectorAll('[data-tool="string"], [data-tool="frame"]')) { b.classList.toggle("on", b.dataset.tool === mode); b.setAttribute("aria-pressed", String(b.dataset.tool === mode)); }
+    for (const b of el.querySelectorAll('[data-tool="string"], [data-tool="arrow"], [data-tool="frame"]')) { b.classList.toggle("on", b.dataset.tool === mode); b.setAttribute("aria-pressed", String(b.dataset.tool === mode)); }
     // The menu closes, so the Add button carries the mode: you can see String or Frame is on.
     addBtn.classList.toggle("mode-on", !!mode);
-    addBtn.title = mode === "string" ? "String mode is on — tap a pin, then another (tap Add to finish)" : mode === "frame" ? "Frame mode is on — drag on the board (tap Add to finish)" : "Add a note, source, card, picture, frame or string";
+    addBtn.title = mode === "string" ? "String mode is on — tap a pin, then another (tap Add to finish)" : mode === "arrow" ? "Arrow mode is on — tap a pin, then the one it points to (tap Add to finish)" : mode === "frame" ? "Frame mode is on — drag on the board (tap Add to finish)" : "Add a note, source, card, picture, frame or string";
     el.querySelector("#cork").dataset.mode = mode || "";
     if (mode) showModeHint(); else hideHint();
     renderSelection();
@@ -932,13 +1414,50 @@ export async function mount(el, ctx, route, ui) {
   async function removePin(id) {
     const p = pinById(id);
     if (!p) return;
-    const strings = parts.strings.filter((s) => s.from === id || s.to === id);
+    const strings = [...parts.strings, ...(parts.arrows || [])].filter((s) => s.from === id || s.to === id);
     const copies = [p, ...strings].map((r) => structuredClone({ ...r, _sync: undefined, _rev: undefined }));
-    for (const s of strings) await ctx.store.remove(s.id, { reason: "pin removed" });
-    await ctx.store.remove(id, { reason: "removed from board" });
+    for (const s of strings) await st.remove(s.id, { reason: "pin removed" });
+    if (selectedArrow && strings.some((s) => s.id === selectedArrow)) selectedArrow = null;
+    await st.remove(id, { reason: "removed from board" });
     if (selectedString && strings.some((s) => s.id === selectedString)) selectedString = null;
     select(null);
-    toast(p.kind === "card" ? "Card taken off this board (its page is kept)" : "Removed", { action: "Undo", timeout: 8000, onAction: async () => { for (const c of copies) await ctx.store.put(c); } });
+    toast(p.kind === "card" ? "Card taken off this board (its page is kept)" : "Removed", { action: "Undo", timeout: 8000, onAction: async () => { for (const c of copies) await st.put(c); } });
+  }
+
+  // Several pins at once: their strings and arrows go with them, and one Undo brings them all back.
+  async function removeMany(ids) {
+    const set = new Set(ids);
+    const lines = [...parts.strings, ...(parts.arrows || [])].filter((s) => set.has(s.from) || set.has(s.to));
+    history.cut();
+    for (const s of lines) await st.remove(s.id, { reason: "pin removed" });
+    for (const id of set) await st.remove(id, { reason: "removed from board" });
+    history.cut();
+    select(null);
+    toast(`Removed ${set.size}`, { action: "Undo", timeout: 8000, onAction: () => undoRedo(false) });
+  }
+
+  // Line the selection up (src/core/arrange.js). A frame brings what's inside it along.
+  async function alignSelection(how) {
+    const boxes = selectionIds().map(pinById).filter(Boolean);
+    const moves = arrange(boxes, how);
+    const out = new Map();
+    for (const [id, to] of Object.entries(moves)) {
+      const q = pinById(id);
+      const dx = to.x - q.x;
+      const dy = to.y - q.y;
+      out.set(id, { ...q, x: to.x, y: to.y });
+      if (q.kind === "frame") {
+        for (const c of parts.pins) {
+          if (c.id === q.id || moves[c.id] || out.has(c.id) || !framesOf(c, parts.pins).some((f) => f.id === q.id)) continue;
+          out.set(c.id, { ...c, x: c.x + dx, y: c.y + dy });
+        }
+      }
+    }
+    if (!out.size) { toast("Already lined up", { timeout: 1500 }); return; }
+    const t = now();
+    history.cut();
+    await st.putMany([...out.values()].map((q) => ({ ...(ctx.store.get(q.id) || q), x: q.x, y: q.y, updated: t })));
+    history.cut();
   }
 
   async function removeString(id) {
@@ -946,14 +1465,53 @@ export async function mount(el, ctx, route, ui) {
     if (!s) return;
     const copy = structuredClone({ ...s, _sync: undefined, _rev: undefined });
     selectedString = null;
-    await ctx.store.remove(id, { reason: "string cut" });
-    toast("String cut", { action: "Undo", timeout: 8000, onAction: async () => { await ctx.store.put(copy); } });
+    await st.remove(id, { reason: "string cut" });
+    toast("String cut", { action: "Undo", timeout: 8000, onAction: async () => { await st.put(copy); } });
+  }
+
+  async function removeArrow(id) {
+    const a = (parts.arrows || []).find((x) => x.id === id);
+    if (!a) return;
+    const copy = structuredClone({ ...a, _sync: undefined, _rev: undefined });
+    selectedArrow = null;
+    await st.remove(id, { reason: "arrow removed" });
+    toast("Arrow removed", { action: "Undo", timeout: 8000, onAction: async () => { await st.put(copy); } });
+  }
+
+  async function openArrow(id) {
+    const a = (parts.arrows || []).find((x) => x.id === id);
+    if (!a) return;
+    const nm = (p) => p?.title || cardsById[p?.card]?.label || sourcesById[p?.source]?.title || PIN_KINDS[p?.kind] || "?";
+    const look = arrowLook(a);
+    const res = await sheet({
+      title: "Arrow",
+      body: html`<p class="str-ends"><b>${nm(pinById(a.from))}</b> → <b>${nm(pinById(a.to))}</b></p>
+        <p class="small muted" style="margin-top:0">An arrow is a diagram line: it shows what leads to what. It isn't a connection waiting to be worked out, so it never counts as red string.${isClaude(a.author) ? " Drawn by Claude." : ""}</p>
+        <label class="field"><span>Label <span class="faint">(optional, shown on the arrow)</span></span><input class="input" data-f="label" value="${a.label || ""}" autocomplete="off"></label>
+        <label class="field"><span>Ends</span><select class="select" data-f="head">${Object.entries(ARROW_HEADS).map(([k, n]) => html`<option value="${k}" ${look.head === k ? "selected" : ""}>${n}</option>`)}</select></label>
+        <label class="row"><input type="checkbox" data-f="dashed" ${look.style === "dashed" ? "checked" : ""}> <span>Dashed</span></label>`,
+      foot: html`<button class="btn danger ghost" data-del>${raw(icon("trash"))}</button><button class="btn" data-flip>Turn round</button><span class="grow"></span><button class="btn" data-close>Close</button><button class="btn primary" data-ok>Save</button>`,
+      setup: (d, close) => {
+        const val = () => ({ label: d.querySelector('[data-f="label"]').value, head: d.querySelector('[data-f="head"]').value, dashed: d.querySelector('[data-f="dashed"]').checked });
+        d.querySelector("[data-del]").addEventListener("click", () => close({ op: "delete" }));
+        d.querySelector("[data-flip]").addEventListener("click", () => close({ op: "flip", ...val() }));
+        d.querySelector("[data-ok]").addEventListener("click", () => close({ op: "save", ...val() }));
+      },
+    });
+    if (!res) return;
+    if (res.op === "delete") return removeArrow(a.id);
+    const cur = ctx.store.get(a.id) || a;
+    const shaped = makeArrow({ ...cur, label: res.label, head: res.head, style: res.dashed ? "dashed" : "solid" }, { now: now(), author: cur.author });
+    const patch = { label: shaped.label, head: shaped.head, style: shaped.style, updated: now() };
+    if (res.op === "flip") Object.assign(patch, { from: cur.to, to: cur.from });
+    await st.put({ ...cur, ...patch });
   }
 
   async function editPin(id) {
     const p = pinById(id);
     if (!p) return;
     if (p.kind === "frame") return editFrame(p);
+    if (p.kind === "diagram") return editDiagram(p);
     if (p.kind === "note" && inlineNotesEnabled()) return startInlineEdit(id);
     const isNote = p.kind === "note";
     const res = await sheet({
@@ -1025,21 +1583,100 @@ export async function mount(el, ctx, route, ui) {
           close({ op: "synth", patch });
         });
         // Just relabelling a red string doesn't need a synthesis.
-        d.querySelector('[data-f="label"]').addEventListener("change", async (e) => { if (s.state === "red") await ctx.store.put({ ...ctx.store.get(s.id), label: e.target.value.trim() || undefined, updated: now() }); });
+        d.querySelector('[data-f="label"]').addEventListener("change", async (e) => { if (s.state === "red") await st.put({ ...ctx.store.get(s.id), label: e.target.value.trim() || undefined, updated: now() }); });
       },
     });
     if (!res) return;
     if (res.op === "delete") {
       const copy = structuredClone({ ...s, _sync: undefined, _rev: undefined });
       selectedString = null;
-      await ctx.store.remove(s.id, { reason: "string cut" });
-      toast("String cut", { action: "Undo", onAction: () => ctx.store.put(copy) });
+      await st.remove(s.id, { reason: "string cut" });
+      toast("String cut", { action: "Undo", onAction: () => st.put(copy) });
     } else if (res.op === "red") {
-      await ctx.store.put({ ...ctx.store.get(s.id), ...unsynthesisePatch({ now: now() }) });
+      await st.put({ ...ctx.store.get(s.id), ...unsynthesisePatch({ now: now() }) });
     } else if (res.op === "synth") {
-      await ctx.store.put({ ...ctx.store.get(s.id), ...res.patch });
+      await st.put({ ...ctx.store.get(s.id), ...res.patch });
       toast("Synthesised");
     }
+  }
+
+  // ---- diagrams: write Mermaid, see it drawn, explode it into the board's own things, or collapse a frame back
+  const DIAGRAM_STARTER = "flowchart LR\n  A[An idea] --> B[What it leads to]\n  B -->|label| C[(A store)]";
+  function diagramSheet(title, body) {
+    return sheet({
+      title: "Diagram",
+      body: html`<label class="field"><span>Name</span><input class="input" data-t value="${title || ""}" placeholder="Diagram" autocomplete="off"></label>
+        <label class="field"><span>Mermaid flowchart</span><textarea class="textarea dgm-src" data-b rows="10" spellcheck="false">${body}</textarea></label>
+        <p class="small faint" style="margin:4px 0 8px">Write <code>flowchart LR</code> or <code>TD</code>, then lines like <code>A[Joy] --&gt;|wakes| B[om-bud-mo]</code>. Shapes: <code>[box]</code> <code>(round)</code> <code>((circle))</code> <code>{decision}</code> <code>[(store)]</code>. Dashed: <code>-.-&gt;</code>; both ways: <code>&lt;--&gt;</code>.</p>
+        <div class="dgm-preview" data-preview></div>`,
+      foot: html`<button class="btn" data-close>Cancel</button><button class="btn primary" data-ok>Save</button>`,
+      setup: (d, close) => {
+        const ta = d.querySelector("[data-b]");
+        const pv = d.querySelector("[data-preview]");
+        const draw = () => {
+          const { graph } = diagramOf(ta.value);
+          const note = graph.kind === "flowchart" ? (graph.skipped.length ? `${graph.skipped.length} line${graph.skipped.length === 1 ? "" : "s"} not understood: ${graph.skipped.slice(0, 2).join(" · ")}` : `${graph.nodes.length} boxes, ${graph.edges.length} arrows`) : graph.kind === "empty" ? "" : `Mermaid ${graph.kind} diagrams aren't drawn yet; the text is kept.`;
+          pv.innerHTML = String(html`${diagramSvg(ta.value)}<p class="small faint">${note}</p>`);
+        };
+        ta.addEventListener("input", debounce(draw, 150));
+        draw();
+        d.querySelector("[data-ok]").addEventListener("click", () => close({ title: d.querySelector("[data-t]").value, body: ta.value }));
+      },
+    });
+  }
+  async function addDiagram() {
+    const res = await diagramSheet("", DIAGRAM_STARTER);
+    if (!res || !res.body.trim()) return;
+    await addPin({ kind: "diagram", title: res.title.trim() || undefined, body: res.body.replace(/\s+$/, "") }, { near: selected });
+  }
+  async function editDiagram(p) {
+    const res = await diagramSheet(p.title, p.body || DIAGRAM_STARTER);
+    if (!res) return;
+    await savePin(p, { title: res.title.trim() || undefined, body: res.body.replace(/\s+$/, ""), author: "self" });
+  }
+
+  // Explode: one note per box, laid out as drawn, inside a new frame beside the diagram,
+  // with an arrow per line. The diagram stays, so nothing is lost; Undo takes it all back.
+  async function explodeDiagram(id) {
+    const p = pinById(id);
+    if (!p) return;
+    const { graph } = diagramOf(p.body);
+    if (graph.kind !== "flowchart" || !graph.nodes.length) { toast("Only a Mermaid flowchart with boxes can be exploded."); return; }
+    const first = explodeSpec(graph, { origin: { x: 0, y: 0 }, title: p.title || "Diagram" });
+    const spot = placeNear(parts.pins, { anchor: { x: p.x + p.w + 60, y: p.y, w: first.frame.w, h: first.frame.h }, w: first.frame.w, h: first.frame.h, gap: 40 });
+    const spec = explodeSpec(graph, { origin: spot, title: p.title || "Diagram" });
+    const t = now();
+    const frame = makePin({ board: boardId, kind: "frame", ...spec.frame }, { now: t });
+    const pinOf = new Map();
+    const notes = spec.pins.map((n) => {
+      const pin = makePin({ board: boardId, kind: "note", title: n.title, text: n.text, x: n.x, y: n.y, w: n.w, h: n.h }, { now: t });
+      pinOf.set(n.node, pin.id);
+      return pin;
+    });
+    const arrows = spec.arrows.map((a) => makeArrow({ board: boardId, from: pinOf.get(a.from), to: pinOf.get(a.to), label: a.label, head: a.head, style: a.style }, { now: t }));
+    const made = [frame, ...notes, ...arrows];
+    await st.putMany(made);
+    select(frame.id);
+    fit(frame);
+    toast(`Exploded into ${notes.length} notes and ${arrows.length} arrows`, { action: "Undo", timeout: 9000, onAction: async () => { for (const r of made) await st.remove(r.id, { reason: "undo explode" }); } });
+  }
+
+  // To diagram: the notes in a frame and the arrows between them, written as Mermaid in a
+  // new diagram pin beside the frame. The notes stay where they are.
+  async function collapseFrame(id) {
+    const f = pinById(id);
+    if (!f) return;
+    const inside = parts.pins.filter((q) => q.kind !== "frame" && framesOf(q, parts.pins).some((x) => x.id === f.id));
+    if (!inside.length) { toast("This frame has nothing in it to draw."); return; }
+    const ids = new Set(inside.map((q) => q.id));
+    const named = inside.map((q) => ({ ...q, label: q.title || cardsById[q.card]?.label || sourcesById[q.source]?.title || String(q.body || "").split("\n")[0].slice(0, 60) || PIN_KINDS[q.kind] }));
+    const text = toMermaid(named, (parts.arrows || []).filter((a) => ids.has(a.from) && ids.has(a.to)));
+    const size = defaultSize("diagram");
+    const spot = placeNear(parts.pins, { anchor: { x: f.x + f.w + 60, y: f.y, ...size }, ...size });
+    const pin = makePin({ board: boardId, kind: "diagram", title: f.title || "Diagram", text, ...spot, ...size }, { now: now() });
+    await st.put(pin);
+    select(pin.id);
+    toast("Written as a diagram; tap Edit to see its Mermaid", { timeout: 4000 });
   }
 
   async function addNote({ at = null } = {}) {
@@ -1064,7 +1701,7 @@ export async function mount(el, ctx, route, ui) {
   // A frame drawn on the board (or dropped where you tapped), called "Frame" until you double-tap its name.
   async function createFrame(rect) {
     const pin = makePin({ board: boardId, kind: "frame", title: "Frame", ...rect }, { now: now() });
-    await ctx.store.put(pin);
+    await st.put(pin);
     if (mode === "frame") setMode(null);
     select(pin.id);
     toast("Frame added — double-tap its name to rename it or give it an address; drag pins into it", { timeout: 4500 });
@@ -1154,7 +1791,7 @@ export async function mount(el, ctx, route, ui) {
             const data = JSON.parse(await file.text());
             const cards = (data.cards || []).map((c) => cardFromDex(c, { now: now() })).filter(Boolean);
             const fresh = cards.map((c) => refreshCard(ctx.store.get(c.id), c, { now: now() }));
-            if (fresh.length) await ctx.store.putMany(fresh);
+            if (fresh.length) await st.putMany(fresh);
             toast(`${fresh.length} card${fresh.length === 1 ? "" : "s"} from your Dex`);
             drawMine();
           } catch (err) { toast(`That file didn't read as a Dex export (${err.message})`, { error: true }); }
@@ -1169,12 +1806,12 @@ export async function mount(el, ctx, route, ui) {
       const have = ctx.store.get(atlasCardId(pick.atlas));
       card = entry ? refreshAtlasCard(have, entry, { now: now(), version: atlas.index.version }) : have;
       if (!card) { toast("That entry isn't in this device's copy of the Atlas.", { error: true }); return; }
-      await ctx.store.put(card);
+      await st.put(card);
     } else {
       card = ctx.store.get(cardIdFor(pick.qid));
       if (!card) {
         toast("Making the card…", { timeout: 1200 });
-        try { card = await fetchCard(pick.qid, { now: now() }); await ctx.store.put(card); }
+        try { card = await fetchCard(pick.qid, { now: now() }); await st.put(card); }
         catch (err) { toast(`Couldn't make that card: ${err.message}`, { error: true }); return; }
       }
     }
@@ -1187,7 +1824,7 @@ export async function mount(el, ctx, route, ui) {
     if (!card) return;
     const text = await promptSheet({ title: `Entry: ${card.label}`, label: "What do you make of it?", multiline: true, confirm: "Add entry" });
     if (!text?.trim()) return;
-    await ctx.store.put({ ...card, body: addEntry(card.body, ctx.today(), text), updated: now() });
+    await st.put({ ...card, body: addEntry(card.body, ctx.today(), text), updated: now() });
   }
 
   // ---- style inspector (the Aa in the dock)
@@ -1381,13 +2018,13 @@ export async function mount(el, ctx, route, ui) {
     if (!res) return;
     if (res.del) {
       if (!(await confirmSheet(`Delete “${board.title}” and everything pinned to it? Cards keep their pages; sources stay in your library.`, { confirm: "Delete board", danger: true }))) return;
-      for (const r of [...parts.strings, ...parts.pins]) await ctx.store.remove(r.id, { reason: "board deleted" });
-      await ctx.store.remove(boardId, { reason: "deleted" });
+      for (const r of [...parts.strings, ...(parts.arrows || []), ...parts.pins]) await st.remove(r.id, { reason: "board deleted" });
+      await st.remove(boardId, { reason: "deleted" });
       ctx.navigate("#/boards", { replace: true });
       return;
     }
     if (res.autofit !== !!ctx.settings().corkAutoFit) { await ctx.saveSettings({ corkAutoFit: res.autofit }); renderAll(); }
-    await ctx.store.put({ ...ctx.store.get(boardId), title: res.title || board.title, about: res.about || undefined, updated: now() });
+    await st.put({ ...ctx.store.get(boardId), title: res.title || board.title, about: res.about || undefined, updated: now() });
     ui.setTitle(res.title || board.title, { back: board.piece ? `#/piece/${board.piece}` : board.experiment ? `#/experiment/${board.experiment}` : "#/boards" });
   }
 
@@ -1422,18 +2059,77 @@ export async function mount(el, ctx, route, ui) {
     if (t === "card") addCardPin();
     if (t === "source") addSourcePin();
     if (t === "image") pickImages().then(addImagePins);
-    if (t === "frame" || t === "string") setMode(t);
+    if (t === "diagram") addDiagram();
+    if (t === "question") addQuestion();
+    if (t === "next-question") nextQuestion();
+    if (t === "frame" || t === "string" || t === "arrow") setMode(t);
     if (t === "board") boardMenu();
     if (t === "style") toggleStyle();
     if (t === "fit") fit();
+    if (t === "undo") undoRedo(false);
+    if (t === "redo") undoRedo(true);
+    if (t === "map") toggleMap();
   });
   on(selEl, "click", "[data-sel]", (e, b) => {
     const a = b.dataset.sel;
     if (a === "open" || a === "zoom") openPin(selected);
     if (a === "edit") editPin(selected);
     if (a === "connect") { if (connectFrom) { connectFrom = null; hideHint(); renderSelection(); } else startConnect(); }
-    if (a === "delete") removePin(selected);
+    if (a === "delete") { if (multi.size > 1) removeMany([...multi]); else removePin(selected); }
+    if (a === "align") alignSelection(b.dataset.how);
+    if (a === "explode") explodeDiagram(selected);
+    if (a === "collapse") collapseFrame(selected);
   });
+  // ---- question cards: tap an answer; Other lets you write your own; Change takes it back.
+  const pinOf = (b) => pinById(b.closest(".pin")?.dataset.id);
+  async function answerQuestion(p, answer, note) {
+    if (!p) return;
+    await st.put({ ...(ctx.store.get(p.id) || p), ...answerPatch({ answer, note, now: now() }) });
+    history.cut();
+    if (answer) toast(`Answered: ${answer}${isClaude(p.author) || (p.author && p.author !== "self") ? ". Whoever asked sees it after sync" : ""}`, { timeout: 3500 });
+  }
+  on(pinsEl, "click", "[data-answer]", (e, b) => { e.stopPropagation(); const p = pinOf(b); answerQuestion(p, p?.options?.[Number(b.dataset.answer)]); });
+  on(pinsEl, "click", "[data-answer-other]", async (e, b) => {
+    e.stopPropagation();
+    const p = pinOf(b);
+    const text = await promptSheet({ title: "Your answer", label: String(p?.body || "").slice(0, 200), multiline: true, confirm: "Answer", placeholder: "Write your own answer" });
+    if (text?.trim()) await answerQuestion(p, "Other", text.trim());
+  });
+  on(pinsEl, "click", "[data-answer-change]", (e, b) => { e.stopPropagation(); answerQuestion(pinOf(b), ""); });
+  for (const t of ["pointerdown", "dblclick"]) on(pinsEl, t, ".q-opt, .q-change", (e) => e.stopPropagation());
+  function renderQuestionCount() {
+    const btn = el.querySelector('[data-tool="next-question"]');
+    if (!btn) return;
+    const n = parts.pins.filter(isOpenQuestion).length;
+    btn.hidden = !n;
+    btn.textContent = n === 1 ? "1 question" : `${n} questions`;
+    btn.setAttribute("aria-label", `${n} question${n === 1 ? "" : "s"} waiting for your answer. Go to the next.`);
+  }
+  let qTurn = 0;
+  function nextQuestion() {
+    const open = parts.pins.filter(isOpenQuestion).sort((a, b) => a.y - b.y || a.x - b.x);
+    if (!open.length) return;
+    const p = open[qTurn++ % open.length];
+    select(p.id);
+    fit(boundsOf([p]), { pad: 160, maxZ: 1.2 });
+  }
+  async function addQuestion() {
+    const res = await sheet({
+      title: "New question",
+      body: html`<label class="field"><span>Question</span><textarea class="textarea" data-q-body placeholder="What should be decided?" autofocus></textarea></label>
+        <label class="field"><span>Answers, one a line</span><textarea class="textarea" data-q-opts rows="3">Yes
+No</textarea></label>
+        <div class="row"><button type="button" class="btn small" data-q-preset="yesno">Yes / No</button><button type="button" class="btn small" data-q-preset="abc">A / B / C</button>
+        <label class="row small"><input type="checkbox" data-q-other checked> Allow Other</label></div>`,
+      foot: html`<button class="btn" data-close>Cancel</button><button class="btn primary" data-ok>Pin it</button>`,
+      setup: (d, close) => {
+        d.querySelectorAll("[data-q-preset]").forEach((b) => b.addEventListener("click", () => { d.querySelector("[data-q-opts]").value = QUESTION_PRESETS[b.dataset.qPreset].join("\n"); }));
+        d.querySelector("[data-ok]").addEventListener("click", () => close({ body: d.querySelector("[data-q-body]").value, options: d.querySelector("[data-q-opts]").value.split("\n"), other: d.querySelector("[data-q-other]").checked }));
+      },
+    });
+    if (!res?.body?.trim()) return;
+    await addPin({ kind: "question", body: res.body.trim(), options: res.options, other: res.other }, { near: selected });
+  }
   on(pinsEl, "click", "[data-act=card-entry]", (e, b) => { e.stopPropagation(); addCardEntry(b.dataset.card); });
   on(pinsEl, "pointerdown", "[data-act=card-entry]", (e) => e.stopPropagation());
 
