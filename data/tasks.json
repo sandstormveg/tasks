@@ -167,7 +167,23 @@
           "updated": "2026-12-16T03:22:26.687Z"
         }
       ],
-      "assist": true
+      "assist": true,
+      "claudeNotes": [
+        {
+          "id": "n-agent-1797780842795cof",
+          "text": "✓ Actioned 2026-12-21 (Sentaur 2am pass): looked up Melbourne bean subscriptions. Options in suggestions. Nothing bought.",
+          "created": "2026-12-20T15:34:02.795Z",
+          "updated": "2026-12-20T15:34:02.795Z"
+        }
+      ],
+      "suggestions": [
+        {
+          "id": "s-agent-1797780842795cof",
+          "text": "Coffee subscriptions (Melbourne roasters; check current prices on their sites): 1) Market Lane Coffee Club, Brunswick East roastery: one consistent roaster, skip or cancel any time (marketlane.com.au). 2) Sevenseeds subscription: their cafe beans, free postage, free Melbourne courier (sevenseeds.com.au/collections/subscription). 3) Three Thousand Thieves: a new Australian roaster each month, from about $15/month with shipping. 4) Drop Coffee: a rotating weekly pack from roasters such as Market Lane and Reuben Hills. Pick 1 or 2 for one reliable house coffee, or 3 or 4 for variety. Quickest: Market Lane, local and easy to pause.",
+          "created": "2026-12-20T15:34:02.795Z",
+          "updated": "2026-12-20T15:34:02.795Z"
+        }
+      ]
     },
     {
       "id": "run-memtest86-on-om",
