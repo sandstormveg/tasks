@@ -29,6 +29,7 @@ export const PIN_KINDS = {
   link: "Link",
   diagram: "Diagram",
   question: "Question",
+  pr: "Pull request",
   frame: "Frame",
 };
 
@@ -73,6 +74,7 @@ const SIZES = {
   link: [220, 100],
   diagram: [420, 300],
   question: [300, 230],
+  pr: [280, 150],
   frame: [640, 420],
 };
 
@@ -95,6 +97,10 @@ export function makeBoard(fields = {}, { now, author = "self" } = {}) {
     tags: fields.tags?.length ? fields.tags : undefined,
     // The game's own board ("from the world"): hidden from Boards unless Settings shows it; agents may keep its pins.
     game: fields.game === true ? true : undefined,
+    // A project board names the repositories its pull requests come from (owner/name).
+    repos: Array.isArray(fields.repos) && fields.repos.length ? fields.repos : undefined,
+    // Agents open drafts for you to review: a draft waits for you once its checks finish.
+    review_drafts: fields.review_drafts === true ? true : undefined,
     author,
     created: now,
     updated: now,

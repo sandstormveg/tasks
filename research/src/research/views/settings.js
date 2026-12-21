@@ -14,6 +14,7 @@ import { MODELS } from "../../ai/assistant.js";
 
 // Same steps as the Journal's Settings › Appearance › Text size.
 const TEXT_SIZES = [[0.9, "Smaller"], [1, "Default"], [1.1, "Larger"], [1.22, "Largest"]];
+const boardLook = () => { try { return localStorage.getItem("research.board-theme") === "studio" ? "studio" : "cork"; } catch { return "cork"; } };
 const inlineNotesOn = () => { try { return localStorage.getItem("research.board-inline-notes") === "true"; } catch { return false; } };
 const MOVED = { library: "app", sync: "account", atlas: "account", infodex: "account", companion: "characters", writing: "app", corkboard: "app", boards: "app", claude: "privacy" };
 
@@ -95,6 +96,10 @@ export async function mount(el, ctx, route, ui) {
       </div>
       ${subhead("Corkboard")}
       <div class="card flat">
+        <label class="field"><span>Board look (this device)</span><select class="select" data-board-look>
+          <option value="cork" ${boardLook() === "cork" ? "selected" : ""}>Cork — pinned paper on cork</option>
+          <option value="studio" ${boardLook() === "studio" ? "selected" : ""}>Studio — a calm, flat canvas with a dot grid</option>
+        </select></label>
         ${toggle(`data-inline-notes`, inlineNotesOn(), "Edit notes on the board (no pop-up)")}
         ${toggle("data-show-game", !!s.showGameBoard, "Show the game board", "The game's own board, “from the world”: the people of Another World and your agents post quests, fixes and what they noticed there. Hidden from Boards until this is on; the game always shows it.")}
         ${toggle("data-cork-autofit", s.corkAutoFit, "Auto-size pin text", "The words grow and shrink to fill each card, and follow it when you resize. Any pin can choose for itself under Aa › Fit to card: Auto or Fixed. Setting a size there makes it Fixed.")}
@@ -151,6 +156,7 @@ export async function mount(el, ctx, route, ui) {
   on(el, "change", "[data-cork-autofit]", async (e, f) => { await ctx.saveSettings({ corkAutoFit: f.checked }); toast(f.checked ? "Pin text fits its card" : "Pin text keeps its size"); });
   // Strings: each chip saves as you pick it, and the board picks it up next time it draws.
   wireStringsBlock(el, ctx);
+  on(el, "change", "[data-board-look]", (e, f) => { try { localStorage.setItem("research.board-theme", f.value === "studio" ? "studio" : "cork"); } catch {} toast(f.value === "studio" ? "Boards use the Studio look" : "Boards use the Cork look"); });
   on(el, "change", "[data-inline-notes]", (e, f) => { try { localStorage.setItem("research.board-inline-notes", String(f.checked)); } catch {} });
   on(el, "click", "[data-text-scale]", async (e, b) => { await ctx.saveSettings({ textScale: Number(b.dataset.textScale) }); render(); });
   on(el, "change", "[data-secret]", async (e, f) => { await ctx.saveSecrets({ githubToken: f.value.trim(), ignoreHostToken: false }); toast("Saved"); render(); ctx.sync.syncNow(); });

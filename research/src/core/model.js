@@ -249,7 +249,7 @@ export function validateRecord(rec) {
       break;
     case "pin":
       if (!rec.board) errors.push("pin needs its board");
-      if (!["note", "card", "source", "quote", "link", "diagram", "question", "frame"].includes(rec.kind)) errors.push(`unknown pin kind "${rec.kind}"`);
+      if (!["note", "card", "source", "quote", "link", "diagram", "question", "pr", "frame"].includes(rec.kind)) errors.push(`unknown pin kind "${rec.kind}"`);
       for (const k of ["x", "y"]) if (rec[k] != null && !Number.isFinite(rec[k])) errors.push(`pin ${k} is not a number`);
       if (rec.kind === "card" && !rec.card) errors.push("card pin needs its card");
       if (rec.kind === "question" && (!Array.isArray(rec.options) || !rec.options.length)) errors.push("question pin needs its options");

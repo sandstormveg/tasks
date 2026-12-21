@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Research tool — bundled from sandstormveg/Journal_system (tools/research.mjs). inputs:94f242349514296e
+// Research tool — bundled from sandstormveg/Journal_system (tools/research.mjs). inputs:dc2cf9d7b8fe5df1
 // Do not edit here; rebuild with `npm run bundle-cli` in the app repository.
 
 // tools/research.mjs
@@ -1160,7 +1160,7 @@ var FIELD_ORDER = {
   ],
   // Corkboard (src/core/boards.js): a board, the things pinned to it, and the strings between them.
   // A pin's body is its note; a string's body is your synthesis — how the two connect.
-  board: ["id", "type", "title", "about", "piece", "experiment", "tags", "author", "created", "updated", "visibility"],
+  board: ["id", "type", "title", "about", "piece", "experiment", "repos", "review_drafts", "tags", "author", "created", "updated", "visibility"],
   pin: [
     "id",
     "type",
@@ -1184,6 +1184,13 @@ var FIELD_ORDER = {
     "answer",
     "answer_note",
     "answered",
+    "repo",
+    "number",
+    "pr_state",
+    "checks",
+    "review",
+    "column",
+    "collapsed",
     "author",
     "created",
     "updated"
@@ -1672,7 +1679,7 @@ function validateRecord(rec) {
       break;
     case "pin":
       if (!rec.board) errors.push("pin needs its board");
-      if (!["note", "card", "source", "quote", "link", "diagram", "question", "frame"].includes(rec.kind)) errors.push(`unknown pin kind "${rec.kind}"`);
+      if (!["note", "card", "source", "quote", "link", "diagram", "question", "pr", "frame"].includes(rec.kind)) errors.push(`unknown pin kind "${rec.kind}"`);
       for (const k2 of ["x", "y"]) if (rec[k2] != null && !Number.isFinite(rec[k2])) errors.push(`pin ${k2} is not a number`);
       if (rec.kind === "card" && !rec.card) errors.push("card pin needs its card");
       if (rec.kind === "question" && (!Array.isArray(rec.options) || !rec.options.length)) errors.push("question pin needs its options");
@@ -1953,6 +1960,7 @@ var PIN_KINDS = {
   link: "Link",
   diagram: "Diagram",
   question: "Question",
+  pr: "Pull request",
   frame: "Frame"
 };
 var hasKey = (table, key) => Object.prototype.hasOwnProperty.call(table, key);
@@ -1972,6 +1980,7 @@ var SIZES2 = {
   link: [220, 100],
   diagram: [420, 300],
   question: [300, 230],
+  pr: [280, 150],
   frame: [640, 420]
 };
 function defaultSize(kind) {
@@ -1991,6 +2000,10 @@ function makeBoard(fields = {}, { now, author = "self" } = {}) {
     tags: fields.tags?.length ? fields.tags : void 0,
     // The game's own board ("from the world"): hidden from Boards unless Settings shows it; agents may keep its pins.
     game: fields.game === true ? true : void 0,
+    // A project board names the repositories its pull requests come from (owner/name).
+    repos: Array.isArray(fields.repos) && fields.repos.length ? fields.repos : void 0,
+    // Agents open drafts for you to review: a draft waits for you once its checks finish.
+    review_drafts: fields.review_drafts === true ? true : void 0,
     author,
     created: now,
     updated: now,
@@ -2336,6 +2349,171 @@ function curate(parts, { cards = {}, sources = {} } = {}) {
   const insights = synth.map((s) => ({ string: s.id, from: s.from, to: s.to, ...surpriseOf(parts, s, cx) })).filter((x) => x.score >= 0.25).sort((x, y2) => y2.score - x.score).slice(0, 5);
   const bridges = parts.strings.filter((s) => differentDomain(cx.addr[s.from], cx.addr[s.to])).map((s) => s.id);
   return { findings, insights, bridges };
+}
+
+// src/core/projects.js
+var COLUMNS = [
+  { id: "planned", title: "Planned", color: "blue" },
+  { id: "progress", title: "In progress", color: "yellow" },
+  { id: "review", title: "Needs you", color: "pink" },
+  { id: "done", title: "Done", color: "green" }
+];
+var REVIEW_OPTIONS = ["Approve", "Changes needed", "Later"];
+var CARD = { w: 280, h: 150 };
+var COL = { w: 340, gap: 60, head: 80, pad: 30, gapY: 24 };
+var DONE_DAYS = 14;
+var DONE_MAX = 20;
+function columnOf(pr2, { now = (/* @__PURE__ */ new Date()).toISOString(), reviewDrafts = false } = {}) {
+  if (pr2.merged_at) return (Date.parse(now) - Date.parse(pr2.merged_at)) / 864e5 <= DONE_DAYS ? "done" : null;
+  if (pr2.state === "closed") return null;
+  if (reviewDrafts) return pr2.checks === "pending" ? "progress" : "review";
+  if (pr2.draft) return "progress";
+  if (pr2.checks === "failure" || pr2.checks === "pending") return "progress";
+  return "review";
+}
+function prLine(pr2) {
+  const bits = [];
+  if (pr2.merged_at) bits.push(`Merged ${String(pr2.merged_at).slice(0, 10)}`);
+  else if (pr2.draft) bits.push("Draft");
+  else bits.push("Open");
+  if (!pr2.merged_at && pr2.checks) bits.push({ success: "checks pass", failure: "checks fail", pending: "checks running" }[pr2.checks] || "");
+  if (!pr2.merged_at && pr2.review) bits.push({ APPROVED: "approved", CHANGES_REQUESTED: "changes asked", REVIEW_REQUIRED: "review needed" }[pr2.review] || "");
+  if (pr2.user) bits.push(`by ${pr2.user}`);
+  return bits.filter(Boolean).join(" \xB7 ");
+}
+var frameId = (board, col) => `p-proj-${board.slice(-4)}-${col}`;
+var prPinId = (board, repo, n) => `p-pr-${board.slice(-4)}-${repo.replace(/[^a-z0-9]+/gi, "-").toLowerCase()}-${n}`;
+function planSync(board, existing, prs, { now }) {
+  const byId = new Map(existing.map((r) => [r.id, r]));
+  const put = [];
+  const remove = [];
+  const frames = {};
+  const others = existing.filter((r) => r.type !== "string" && r.type !== "arrow" && !r.deleted && Number.isFinite(r.y) && !/^p-(proj|pr)-/.test(String(r.id)));
+  const origin = others.length ? { x: Math.min(...others.map((r) => r.x)), y: Math.max(...others.map((r) => r.y + (r.h || 0))) + 160 } : { x: 0, y: 0 };
+  COLUMNS.forEach((c, i) => {
+    const id = frameId(board.id, c.id);
+    const have = byId.get(id);
+    frames[c.id] = have || { ...makePin({ id, board: board.id, kind: "frame", title: c.title, x: origin.x + i * (COL.w + COL.gap), y: origin.y, w: COL.w, h: 600 }, { now, author: "claude" }), ...c.id === "done" ? { collapsed: true } : {} };
+    if (!have) put.push(frames[c.id]);
+  });
+  const inFrame = (p, f) => p.x + p.w / 2 >= f.x && p.x + p.w / 2 <= f.x + f.w && p.y + p.h / 2 >= f.y && p.y + p.h / 2 <= f.y + f.h;
+  const bottom = {};
+  for (const c of COLUMNS) {
+    const f = frames[c.id];
+    const inside2 = existing.filter((r) => r.type === "pin" && r.kind !== "frame" && inFrame(r, f));
+    bottom[c.id] = inside2.length ? Math.max(...inside2.map((r) => r.y + r.h)) + COL.gapY : f.y + COL.head;
+  }
+  const seen = /* @__PURE__ */ new Set();
+  const recentDone = new Set(prs.filter((p) => p.merged_at).sort((a, b2) => String(b2.merged_at).localeCompare(String(a.merged_at))).slice(0, DONE_MAX).map((p) => `${p.repo}#${p.number}`));
+  const summary = { added: 0, moved: 0, updated: 0, asked: 0, removed: 0 };
+  for (const pr2 of prs) {
+    let col = columnOf(pr2, { now, reviewDrafts: board.review_drafts === true });
+    if (col === "done" && !recentDone.has(`${pr2.repo}#${pr2.number}`)) col = null;
+    const id = prPinId(board.id, pr2.repo, pr2.number);
+    seen.add(id);
+    const have = byId.get(id);
+    if (!col) {
+      if (have && !have.deleted) {
+        remove.push(id);
+        summary.removed++;
+      }
+      const oldQ = byId.get(`${id}-q`);
+      if (oldQ && !oldQ.answer) remove.push(oldQ.id);
+      continue;
+    }
+    const f = frames[col];
+    const fields = {
+      title: `#${pr2.number} ${pr2.title}`,
+      url: pr2.url,
+      repo: pr2.repo,
+      number: pr2.number,
+      pr_state: pr2.merged_at ? "merged" : pr2.draft ? "draft" : pr2.state,
+      checks: pr2.checks || void 0,
+      review: pr2.review || void 0,
+      column: col,
+      body: prLine(pr2),
+      color: COLUMNS.find((c) => c.id === col).color
+    };
+    let rec, cardMoved = false;
+    if (have) {
+      const stays = inFrame(have, f);
+      cardMoved = !stays;
+      rec = { ...have, ...fields, ...stays ? {} : { x: f.x + COL.pad, y: bottom[col] }, updated: now };
+      if (!stays) {
+        bottom[col] += CARD.h + COL.gapY;
+        summary.moved++;
+      }
+      const same = ["title", "url", "pr_state", "checks", "review", "column", "body", "color", "x", "y"].every((k2) => rec[k2] === have[k2]);
+      if (same) rec = null;
+      else if (stays) summary.updated++;
+    } else {
+      rec = { ...makePin({ id, board: board.id, kind: "pr", x: f.x + COL.pad, y: bottom[col], w: CARD.w, h: CARD.h }, { now, author: "claude" }), ...fields };
+      bottom[col] += CARD.h + COL.gapY;
+      summary.added++;
+    }
+    if (rec) put.push(rec);
+    const pin = rec || have;
+    const qid = `${id}-q`;
+    const q2 = byId.get(qid);
+    if (q2 && col !== "review" && !q2.answer) {
+      remove.push(qid);
+      summary.removed++;
+    } else if (q2 && (q2.x !== pin.x || q2.y !== pin.y + pin.h + 8)) {
+      put.push({ ...q2, x: pin.x, y: pin.y + pin.h + 8, updated: now });
+      if (cardMoved) bottom[col] += (q2.h || 120) + 8;
+    }
+    if (col === "review" && !q2) {
+      put.push(makePin({
+        id: qid,
+        board: board.id,
+        kind: "question",
+        text: `Review #${pr2.number}?`,
+        options: REVIEW_OPTIONS,
+        about: id,
+        x: pin.x,
+        y: pin.y + pin.h + 8,
+        w: pin.w,
+        h: 120
+      }, { now, author: "claude" }));
+      bottom[col] += 120 + 8;
+      summary.asked++;
+    }
+  }
+  const finalById = new Map(existing.filter((r) => !remove.includes(r.id)).map((r) => [r.id, r]));
+  for (const r of put) finalById.set(r.id, r);
+  for (const c of COLUMNS) {
+    const f = finalById.get(frames[c.id].id);
+    const inside2 = [...finalById.values()].filter((r) => r.type === "pin" && r.kind !== "frame" && inFrame(r, { ...f, h: 1e9 }) && r.y >= f.y);
+    const need = Math.max(600, (inside2.length ? Math.max(...inside2.map((r) => r.y + r.h)) : f.y) - f.y + COL.pad);
+    if (need > f.h) {
+      const grown = { ...f, h: need, updated: now };
+      const i = put.findIndex((r) => r.id === f.id);
+      if (i >= 0) put[i] = grown;
+      else put.push(grown);
+    }
+  }
+  return { put, remove, summary };
+}
+function fromGitHub(repo, pr2, { checks, review } = {}) {
+  return {
+    repo,
+    number: pr2.number,
+    title: pr2.title,
+    url: pr2.html_url,
+    state: pr2.state,
+    draft: !!pr2.draft,
+    merged_at: pr2.merged_at || null,
+    user: pr2.user?.login,
+    updated_at: pr2.updated_at,
+    checks,
+    review
+  };
+}
+function rollupChecks(runs = []) {
+  if (!runs.length) return void 0;
+  if (runs.some((r) => r.status !== "completed")) return "pending";
+  if (runs.some((r) => ["failure", "timed_out", "cancelled", "action_required"].includes(r.conclusion))) return "failure";
+  return "success";
 }
 
 // src/core/diagram.js
@@ -3553,7 +3731,8 @@ ${rel2}`);
           return null;
         }
       }
-      const b2 = makeBoard({ title, about: str(a.about) || (src ? `From \u201C${src.title || src.id}\u201D` : void 0), piece: piece?.id, game: a.game === true }, { now, author: AUTHOR });
+      const repos = str(a.repos) ? str(a.repos).split(/[\s,]+/).filter((r) => /^[\w.-]+\/[\w.-]+$/.test(r)) : [];
+      const b2 = makeBoard({ title, about: str(a.about) || (src ? `From \u201C${src.title || src.id}\u201D` : void 0), piece: piece?.id, game: a.game === true, repos, review_drafts: a["review-drafts"] === true }, { now, author: AUTHOR });
       save(root, b2);
       if (piece && !piece.board) {
         const next = { ...piece, board: b2.id, updated: now };
@@ -3815,6 +3994,106 @@ ${rel2}`);
       save(root, t);
       print(`Arrow: ${pinName(from)} \u2192 ${pinName(to)}${t.label ? ` \xB7 ${t.label}` : ""}  (${t.id})`);
       return t;
+    }
+    case "sync-prs": {
+      const b2 = findBoard(rest.join(" ") || "");
+      if (!b2) {
+        print("Usage: sync-prs <board> [--from prs.json]");
+        return null;
+      }
+      if (!b2.repos?.length) {
+        print(`${b2.title} names no repos. Make one with new-board "<title>" --repos owner/name.`);
+        return null;
+      }
+      const apply = (prs) => {
+        const existing = records.filter((r) => r.board === b2.id);
+        const plan = planSync(b2, existing, prs.filter((p) => b2.repos.includes(p.repo)), { now });
+        for (const r of plan.put) {
+          const next = { ...r };
+          delete next._path;
+          const errors = validateRecord(next);
+          if (errors.length) {
+            print(`Skipped ${r.id}: ${errors.join("; ")}`);
+            continue;
+          }
+          save(root, next);
+        }
+        for (const id of plan.remove) {
+          const r = existing.find((x) => x.id === id);
+          if (r?._path && r.author !== "self") unlinkSync(path.join(root, r._path));
+        }
+        const s = plan.summary;
+        const waiting = existing.filter((r) => r.kind === "question" && r.answer && String(r.about || "").startsWith("p-pr-"));
+        print([
+          `Synced ${b2.title} from ${b2.repos.join(", ")}: ${s.added} new, ${s.moved} moved, ${s.updated} updated, ${s.asked} new questions, ${s.removed} gone.`,
+          ...waiting.map((q2) => `- Owner answered ${String(q2.body || "").trim()} \u2192 ${q2.answer}${q2.answer_note ? `: ${q2.answer_note}` : ""}`)
+        ].join("\n"));
+        return plan;
+      };
+      if (str(a.from)) {
+        let list;
+        try {
+          list = JSON.parse(readFileSync(path.resolve(cwd, str(a.from)), "utf8"));
+        } catch (e) {
+          print(`Can't read ${a.from}: ${e.message}`);
+          return null;
+        }
+        return apply(list);
+      }
+      if (!fetchFn) {
+        print("sync-prs needs the network (run it from the command line), or --from a file of pull requests.");
+        return null;
+      }
+      const token = process.env.GITHUB_TOKEN || process.env.GH_TOKEN || "";
+      const gh = async (p) => {
+        const res = await fetchFn(`https://api.github.com/${p}`, { headers: { accept: "application/vnd.github+json", "user-agent": "research-cli", ...token ? { authorization: `Bearer ${token}` } : {} } });
+        if (!res.ok) throw new Error(`GitHub ${res.status} for ${p}`);
+        return res.json();
+      };
+      return (async () => {
+        const prs = [];
+        for (const repo of b2.repos) {
+          for (const pr2 of await gh(`repos/${repo}/pulls?state=all&sort=updated&direction=desc&per_page=50`)) {
+            let checks, review;
+            if (pr2.state === "open") {
+              checks = rollupChecks((await gh(`repos/${repo}/commits/${pr2.head.sha}/check-runs?per_page=100`)).check_runs);
+              const reviews = await gh(`repos/${repo}/pulls/${pr2.number}/reviews?per_page=100`);
+              const last = new Map(reviews.map((r) => [r.user?.login, r.state]));
+              review = [...last.values()].includes("CHANGES_REQUESTED") ? "CHANGES_REQUESTED" : [...last.values()].includes("APPROVED") ? "APPROVED" : "REVIEW_REQUIRED";
+            }
+            prs.push(fromGitHub(repo, pr2, { checks, review }));
+          }
+        }
+        return apply(prs);
+      })().catch((e) => {
+        print(`Sync stopped: ${e.message}`);
+        return null;
+      });
+    }
+    case "plan": {
+      const b2 = findBoard(rest[0]);
+      const text2 = str(rest.slice(1).join(" "));
+      if (!b2 || !text2) {
+        print(`Usage: plan <board> "<what's planned>" [--text \u2026]`);
+        return null;
+      }
+      const { pins } = boardParts(records, b2.id);
+      const col = pins.find((p2) => p2.kind === "frame" && p2.title === COLUMNS[0].title);
+      if (!col) {
+        print(`${b2.title} has no Planned column yet: run sync-prs first.`);
+        return null;
+      }
+      const inside2 = pins.filter((p2) => p2.kind !== "frame" && framesOf(p2, pins)[0]?.id === col.id);
+      const y2 = inside2.length ? Math.max(...inside2.map((p2) => p2.y + p2.h)) + 24 : col.y + 80;
+      const p = makePin({ board: b2.id, kind: "note", title: text2, text: str(a.text), color: "blue", x: col.x + 30, y: y2, w: 280, h: 130 }, { now, author: AUTHOR });
+      save(root, p);
+      if (y2 + 130 + 30 > col.y + col.h) {
+        const grown = { ...col, h: y2 + 130 + 30 - col.y, updated: now };
+        delete grown._path;
+        save(root, grown);
+      }
+      print(`Planned on ${b2.title}: ${text2}  (${p.id})`);
+      return p;
     }
     case "ask": {
       const b2 = findBoard(rest[0]);
@@ -4096,6 +4375,7 @@ Boards:    boards \xB7 board <id | words> \xB7 curate <board>
            arrow <board> <from pin> <to pin> [--label \u2026] [--head end|both|none] [--dashed]   (a diagram line, not red string)
            pin <board> --kind diagram --title \u2026 (--text \u2026 | --file <mermaid>) \xB7 explode <diagram pin>
            ask <board> "<question>" [--options "Yes|No"] [--on <pin>] \xB7 answers [board] [--open]
+Projects:  new-board <title> --repos owner/name[,owner/name] [--review-drafts] \xB7 sync-prs <board> [--from prs.json] \xB7 plan <board> "<what>"
 Game board: new-board <title> --game \xB7 pin <game board> \u2026 [--author "<who>"] \xB7 pin-edit <pin> [--title \u2026] [--text \u2026] \xB7 unpin <pin>
            (agents may edit and remove agents' pins on a game board only; never the owner's)
            previews [board] [--pin p-\u2026] [--refresh] [--no-images]   (website previews; only the URL is sent; --library [--limit N] for your reading)
