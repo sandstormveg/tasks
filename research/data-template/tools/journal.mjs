@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Living Journal steward tool — bundled from sandstormveg/Journal_system (tools/journal.mjs). inputs:f655a8c4e665c587
+// Living Journal steward tool — bundled from sandstormveg/Journal_system (tools/journal.mjs). inputs:a205a784af15685b
 // Do not edit here; rebuild with `npm run bundle-cli` in the app repository.
 
 // tools/journal.mjs
@@ -1160,7 +1160,7 @@ var FIELD_ORDER = {
   ],
   // Corkboard (src/core/boards.js): a board, the things pinned to it, and the strings between them.
   // A pin's body is its note; a string's body is your synthesis — how the two connect.
-  board: ["id", "type", "title", "about", "piece", "experiment", "tags", "author", "created", "updated", "visibility"],
+  board: ["id", "type", "title", "about", "piece", "experiment", "repos", "review_drafts", "tags", "author", "created", "updated", "visibility"],
   pin: [
     "id",
     "type",
@@ -1184,6 +1184,13 @@ var FIELD_ORDER = {
     "answer",
     "answer_note",
     "answered",
+    "repo",
+    "number",
+    "pr_state",
+    "checks",
+    "review",
+    "column",
+    "collapsed",
     "author",
     "created",
     "updated"
@@ -1686,7 +1693,7 @@ function validateRecord(rec) {
       break;
     case "pin":
       if (!rec.board) errors.push("pin needs its board");
-      if (!["note", "card", "source", "quote", "link", "diagram", "question", "frame"].includes(rec.kind)) errors.push(`unknown pin kind "${rec.kind}"`);
+      if (!["note", "card", "source", "quote", "link", "diagram", "question", "pr", "frame"].includes(rec.kind)) errors.push(`unknown pin kind "${rec.kind}"`);
       for (const k2 of ["x", "y"]) if (rec[k2] != null && !Number.isFinite(rec[k2])) errors.push(`pin ${k2} is not a number`);
       if (rec.kind === "card" && !rec.card) errors.push("card pin needs its card");
       if (rec.kind === "question" && (!Array.isArray(rec.options) || !rec.options.length)) errors.push("question pin needs its options");

@@ -511,3 +511,90 @@ body.board-mode .content { max-width: none; padding: 0; }
 .pin.q-about::before { content: ""; position: absolute; left: 24px; top: -9px; border: 9px solid transparent; border-top: 0; border-bottom-color: #f2b705; }
 .pin.q-about.q-done::before { border-bottom-color: #3c9a4a; }
 .pin.q-about .q-text:empty { display: none; }
+
+/* ---- pull request cards (project boards) */
+.pr-head { display: flex; align-items: center; gap: 6px; margin-bottom: 4px; font: 600 11px/1 var(--font-ui); }
+.pr-state { padding: 3px 7px; border-radius: 999px; background: #1d1a16; color: #fff; }
+.pr-draft { background: #6b6f76; } .pr-open { background: #1f7a3a; } .pr-merged { background: #7a3fc8; } .pr-closed { background: #b3261e; }
+.pr-checks { width: 9px; height: 9px; border-radius: 50%; background: #9aa0a6; }
+.pr-c-success { background: #1f9d4c; } .pr-c-failure { background: #d93025; } .pr-c-pending { background: #e8a200; }
+.pr-repo { color: #6b5f4e; font-weight: 500; margin-left: auto; }
+
+/* ---- folding frames: closed, a frame is its title bar and a count; what's inside isn't drawn */
+.frame-fold {
+  font: 700 12px/1 var(--font-ui); color: inherit; background: rgba(255, 255, 255, 0.16); border: 0; border-radius: 4px;
+  width: 22px; height: 22px; padding: 0; cursor: pointer; flex: none;
+}
+.frame-fold:hover { background: rgba(255, 255, 255, 0.3); }
+.frame-fold:focus-visible { outline: 2px solid #ffd166; outline-offset: 1px; }
+.frame-count { font-weight: 500; font-size: 11px; opacity: 0.85; }
+.pin.pin-frame.folded { border-style: solid; background: rgba(255, 253, 246, 0.28); }
+
+/* ---- the Studio look: a calm, flat canvas in the spirit of FigJam, tldraw and Muse.
+   One accent (blue) for selection, quiet paper cards with no tilt, frames as labelled sections,
+   a dot grid instead of cork, red kept only for red string (it still means "not synthesised"). */
+.cork.t-studio {
+  --st-canvas: #f6f5f2; --st-dot: #d9d6cf; --st-card: #ffffff; --st-ink: #1c1d21; --st-soft: #62656d; --st-line: rgba(20, 22, 28, 0.10);
+  --st-accent: #3d6bff; --st-frame: rgba(61, 107, 255, 0.035); --st-frame-line: rgba(20, 22, 28, 0.14); --st-chip: #ffffff;
+  --st-yellow: #fff4cc; --st-pink: #ffe3ea; --st-blue: #e2edff; --st-green: #ddf3e3; --st-lilac: #ece4ff;
+}
+:root[data-theme="dark"] .cork.t-studio, :root[data-app-theme="ink"] .cork.t-studio, :root[data-app-theme="lantern"] .cork.t-studio, :root[data-app-theme="terminal"] .cork.t-studio {
+  --st-canvas: #15161a; --st-dot: #2b2d33; --st-card: #202228; --st-ink: #eceef2; --st-soft: #a3a7b0; --st-line: rgba(255, 255, 255, 0.10);
+  --st-accent: #7c9bff; --st-frame: rgba(124, 155, 255, 0.05); --st-frame-line: rgba(255, 255, 255, 0.16); --st-chip: #262930;
+  --st-yellow: #3a3420; --st-pink: #3d2730; --st-blue: #1f2b44; --st-green: #1e3427; --st-lilac: #2d2645;
+}
+.cork.t-studio .cork-viewport {
+  background-color: var(--st-canvas);
+  background-image: radial-gradient(circle, var(--st-dot) 1.1px, transparent 1.4px);
+  background-size: 22px 22px; box-shadow: none;
+}
+.cork.t-studio .pin {
+  transform: none; border-radius: 12px; background: var(--st-card); color: var(--st-ink); font-family: var(--font-ui);
+  border: 1px solid var(--st-line); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05), 0 6px 18px rgba(0, 0, 0, 0.06);
+}
+.cork.t-studio .pin .pin-body { padding: 14px 16px 12px; }
+.cork.t-studio .pin.c-yellow { background: var(--st-yellow); } .cork.t-studio .pin.c-pink { background: var(--st-pink); }
+.cork.t-studio .pin.c-blue { background: var(--st-blue); } .cork.t-studio .pin.c-green { background: var(--st-green); }
+.cork.t-studio .pin.c-lilac { background: var(--st-lilac); }
+.cork.t-studio .pin-title { font-weight: 600; letter-spacing: -0.01em; }
+.cork.t-studio .pin-text, .cork.t-studio .pin-meta { color: var(--st-soft); }
+.cork.t-studio .pin.sel { outline: 2px solid var(--st-accent); outline-offset: 3px; }
+.cork.t-studio .pin.lift:not(.pin-frame) { box-shadow: 0 2px 4px rgba(0, 0, 0, 0.08), 0 16px 36px rgba(0, 0, 0, 0.14); }
+/* The pushpin becomes a quiet dot that shows on hover or selection: still the handle for tying string. */
+.cork.t-studio .pushpin { width: 10px; height: 10px; margin-left: -5px; top: 5px; background: var(--st-soft); box-shadow: none; opacity: 0; transition: opacity 0.12s; }
+.cork.t-studio .pin:hover .pushpin, .cork.t-studio .pin.sel .pushpin { opacity: 0.7; }
+.cork.t-studio .pin.by-claude .pushpin { background: #7e57c2; }
+.cork.t-studio .pin-by { background: transparent; color: #7e57c2; }
+.cork.t-studio .pin-h { background: var(--st-card); border-color: var(--st-accent); border-radius: 50%; }
+.cork.t-studio .pin-grip { background: none; }
+.cork.t-studio .pin-grip::before { content: ""; position: absolute; right: 30%; bottom: 30%; width: 40%; height: 40%; border-radius: 50%; background: var(--st-card); border: 1.5px solid var(--st-accent); }
+/* Frames are sections: a faint tint, a hairline, and the title as a chip on the edge. */
+.cork.t-studio .pin.pin-frame { background: var(--st-frame); border: 1px solid var(--st-frame-line); border-radius: 18px; box-shadow: none; }
+.cork.t-studio .pin.pin-frame.folded { background: var(--st-card); border-color: var(--st-frame-line); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05); }
+.cork.t-studio .frame-head { background: var(--st-chip); color: var(--st-ink); border: 1px solid var(--st-frame-line); border-radius: 10px; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06); top: -17px; }
+.cork.t-studio .frame-fold { background: transparent; }
+.cork.t-studio .frame-fold:hover { background: var(--st-line); }
+.cork.t-studio .frame-addr { background: var(--st-line); }
+.cork.t-studio .pin.pin-frame.sel { outline-color: var(--st-accent); }
+/* Lines: red string stays red but finer; arrows in ink. */
+.cork.t-studio .str .str-shadow { display: none; }
+.cork.t-studio .arw .arw-line { stroke: var(--st-ink); }
+.cork.t-studio .arw .arw-head { fill: var(--st-ink); }
+.cork.t-studio .snap-guide { stroke: var(--st-accent); }
+/* Question cards and pull requests in the same calm voice. */
+.cork.t-studio .pin.pin-question { background: var(--st-card); }
+.cork.t-studio .pin.q-open { box-shadow: 0 0 0 2px #f2b705, 0 6px 18px rgba(0, 0, 0, 0.08); }
+.cork.t-studio .pin.q-done { background: var(--st-green); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05); }
+.cork.t-studio .q-opt { border: 1px solid var(--st-frame-line); background: var(--st-card); color: var(--st-ink); }
+.cork.t-studio .q-opt:hover { background: var(--st-accent); border-color: var(--st-accent); color: #fff; }
+.cork.t-studio .pr-repo, .cork.t-studio .q-head, .cork.t-studio .q-foot, .cork.t-studio .q-ans-label { color: var(--st-soft); }
+.cork.t-studio .cork-size { background: var(--st-ink); color: var(--st-canvas); }
+.cork.t-studio .cork-tools { background: color-mix(in srgb, var(--st-card) 88%, transparent); backdrop-filter: blur(12px); border: 1px solid var(--st-line); border-radius: 14px; box-shadow: 0 8px 28px rgba(0, 0, 0, 0.10); }
+.board-sort { display: inline-flex; align-items: center; gap: 6px; margin-left: auto; }
+.board-sort .input.small { min-height: 32px; padding: 2px 8px; font-size: 0.85rem; width: auto; }
+.board-tile-cork .bt-q { background: #f2b705; color: #1d1a16; font-weight: 700; }
+.board-tile-cork span.bt-primer { cursor: default; padding: 3px 7px; }
+
+/* The hand: Space held, or the middle mouse button, moves the board from anywhere. */
+.cork-viewport.hand, .cork-viewport.hand * { cursor: grab !important; }
+.cork-viewport.panning, .cork-viewport.panning * { cursor: grabbing !important; }

@@ -1,18 +1,35 @@
 // All your corkboards: how much is pinned, how much red string is still waiting
 // to be synthesised, and which piece of writing a board belongs to.
 // View options (per device): a drawn preview of each board's pins and strings, and
-// descriptions on or off. Each board also has a MindPrimer switch: on means the board
-// may appear in the game (its scrying glass opens #/boards?mindprimer=1, which lists only those).
+// descriptions on or off, and how the list is sorted. Each board's own settings have a MindPrimer
+// switch: on means the board may appear in the game (its scrying glass opens #/boards?mindprimer=1,
+// which lists only those); here a ◈ only marks the boards that are in it.
 // A game board (game: true, "from the world") is the game's own noticeboard, where its people and
 // Silica's agents post: hidden here unless Settings › Corkboard › "Show the game board" is on,
 // and always listed (first) in the game's MindPrimer view.
 
 import { html, raw, on, promptSheet } from "../../ui/dom.js";
 import { icon } from "../../ui/icons.js";
-import { makeBoard, boardParts, boardSummary, boardPreview } from "../../core/boards.js";
+import { makeBoard, boardParts, boardSummary, boardPreview, isOpenQuestion } from "../../core/boards.js";
 
 const VIEW_KEY = "research.boards-view";
-const loadView = () => { try { return { preview: true, desc: true, ...JSON.parse(localStorage.getItem(VIEW_KEY) || "{}") }; } catch { return { preview: true, desc: true }; } };
+const loadView = () => { try { return { preview: true, desc: true, sort: "updated", ...JSON.parse(localStorage.getItem(VIEW_KEY) || "{}") }; } catch { return { preview: true, desc: true, sort: "updated" }; } };
+// How the list is sorted, remembered on this device. Ties fall back to the most recently updated.
+const SORTS = {
+  updated: { label: "Recently updated", key: (x) => String(x.b.updated || ""), desc: true },
+  created: { label: "Recently created", key: (x) => String(x.b.created || ""), desc: true },
+  name: { label: "Name", key: (x) => String(x.b.title || "").toLocaleLowerCase(), desc: false },
+  pins: { label: "Most pins", key: (x) => x.sum.pins, desc: true },
+  red: { label: "Most red string", key: (x) => x.sum.red, desc: true },
+  questions: { label: "Questions waiting", key: (x) => x.open, desc: true },
+};
+export function sortBoards(list, sort) {
+  const s = SORTS[sort] || SORTS.updated;
+  const cmp = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
+  return [...list].sort((x, y) => (y.b.game ? 1 : 0) - (x.b.game ? 1 : 0)
+    || (s.desc ? cmp(s.key(y), s.key(x)) : cmp(s.key(x), s.key(y)))
+    || cmp(String(y.b.updated || ""), String(x.b.updated || "")));
+}
 const saveView = (v) => { try { localStorage.setItem(VIEW_KEY, JSON.stringify(v)); } catch { /* per-device convenience only */ } };
 
 function previewSvg(p) {
@@ -42,18 +59,18 @@ export async function mount(el, ctx, route, ui) {
     const records = ctx.records();
     const pieces = Object.fromEntries(ctx.pieces().map((p) => [p.id, p]));
     const showGame = !!ctx.settings().showGameBoard;
-    const boards = ctx.boards().filter((b) => (onlyPrimer ? b.mindprimer || b.game : !b.game || showGame)).map((b) => { const parts = boardParts(records, b.id); return { b, parts, sum: boardSummary(parts) }; })
-      .sort((x, y) => (y.b.game ? 1 : 0) - (x.b.game ? 1 : 0) || String(y.b.updated || "").localeCompare(String(x.b.updated || "")));
+    const boards = sortBoards(ctx.boards().filter((b) => (onlyPrimer ? b.mindprimer || b.game : !b.game || showGame)).map((b) => { const parts = boardParts(records, b.id); return { b, parts, sum: boardSummary(parts), open: parts.pins.filter(isOpenQuestion).length }; }), view.sort);
     el.innerHTML = String(boards.length
       ? html`${onlyPrimer ? "" : html`<p class="small muted list-hint">Red string is a connection you've noticed but not worked out yet. Synthesise it and it turns to thread.</p>
         <div class="row wrap board-view-opts">
           <button class="chip ${view.preview ? "on" : ""}" data-view="preview">Preview</button>
           <button class="chip ${view.desc ? "on" : ""}" data-view="desc">Descriptions</button>
           <a class="chip" href="#/boards?mindprimer=1">◈ MindPrimer only</a>
+          <label class="board-sort"><span class="small muted">Sort</span> <select class="input small" data-sort aria-label="Sort boards">${Object.entries(SORTS).map(([k, v]) => html`<option value="${k}" ${view.sort === k ? "selected" : ""}>${v.label}</option>`)}</select></label>
         </div>`}
-        <div class="board-grid ${view.preview ? "" : "no-preview"}">${boards.map(({ b, parts, sum }) => html`<a class="board-tile" href="#/board/${b.id}">
-          <div class="board-tile-cork">${view.preview ? raw(previewSvg(boardPreview(parts))) : ""}<span class="bt-pins">${sum.pins}</span>${sum.red ? html`<span class="bt-red">〰 ${sum.red}</span>` : ""}${sum.synthesised ? html`<span class="bt-syn">━ ${sum.synthesised}</span>` : ""}
-            ${b.game ? html`<span class="bt-game" title="The game's board: its people and your agents post here">🎮 Game</span>` : onlyPrimer ? "" : html`<button class="bt-primer ${b.mindprimer ? "on" : ""}" data-primer="${b.id}" title="${b.mindprimer ? "Shown in MindPrimer. Tap to hide" : "Not in MindPrimer. Tap to show it in the game"}" aria-pressed="${b.mindprimer ? "true" : "false"}">◈ ${b.mindprimer ? "In MindPrimer" : "MindPrimer"}</button>`}</div>
+        <div class="board-grid ${view.preview ? "" : "no-preview"}">${boards.map(({ b, parts, sum, open }) => html`<a class="board-tile" href="#/board/${b.id}">
+          <div class="board-tile-cork">${view.preview ? raw(previewSvg(boardPreview(parts))) : ""}<span class="bt-pins">${sum.pins}</span>${sum.red ? html`<span class="bt-red">〰 ${sum.red}</span>` : ""}${sum.synthesised ? html`<span class="bt-syn">━ ${sum.synthesised}</span>` : ""}${open ? html`<span class="bt-q" title="${open} question${open === 1 ? "" : "s"} waiting for your answer">? ${open}</span>` : ""}
+            ${b.game ? html`<span class="bt-game" title="The game's board: its people and your agents post here">🎮 Game</span>` : b.mindprimer && !onlyPrimer ? html`<span class="bt-primer on" title="Shown in MindPrimer. Change it in the board's settings">◈</span>` : ""}</div>
           <div class="board-tile-title">${b.title}</div>
           ${view.desc ? html`<div class="src-meta">${[b.piece && pieces[b.piece] ? `for “${pieces[b.piece].title}”` : "", b.about, b.author && b.author !== "self" ? "kept by Claude" : ""].filter(Boolean).join(" · ")}</div>` : ""}
         </a>`)}</div>`
@@ -63,11 +80,6 @@ export async function mount(el, ctx, route, ui) {
   render();
   ui.onStore(() => render());
   on(el, "click", "[data-view]", (e, b) => { e.preventDefault(); view = { ...view, [b.dataset.view]: !view[b.dataset.view] }; saveView(view); render(); });
-  on(el, "click", "[data-primer]", async (e, b) => {
-    e.preventDefault(); e.stopPropagation();
-    const board = ctx.boards().find((x) => x.id === b.dataset.primer);
-    if (!board) return;
-    await ctx.store.put({ ...board, mindprimer: board.mindprimer ? undefined : true, updated: ctx.now() });
-  });
+  on(el, "change", "[data-sort]", (e, s) => { view = { ...view, sort: s.value }; saveView(view); render(); el.querySelector("[data-sort]")?.focus(); });
   on(el, "click", "[data-act-inline=new]", () => document.querySelector('#topbar-actions [data-act="new"]')?.click());
 }

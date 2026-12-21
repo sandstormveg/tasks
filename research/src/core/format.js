@@ -32,9 +32,10 @@ const FIELD_ORDER = {
     "videoId", "author", "thumbnail", "transcript", "transcriptSource", "transcriptHistory", "videoAnalysis", "added", "updated", "started", "finished", "why", "expect", "surprised", "quotes", "assist", "prompt", "prompted", "corkboard", "board", "agent_notes", "visibility", "captured"],
   // Corkboard (src/core/boards.js): a board, the things pinned to it, and the strings between them.
   // A pin's body is its note; a string's body is your synthesis — how the two connect.
-  board: ["id", "type", "title", "about", "piece", "experiment", "tags", "author", "created", "updated", "visibility"],
+  board: ["id", "type", "title", "about", "piece", "experiment", "repos", "review_drafts", "tags", "author", "created", "updated", "visibility"],
   pin: ["id", "type", "board", "kind", "title", "x", "y", "w", "h", "color", "card", "source", "url", "address", "preview",
     "options", "other", "ask", "about", "answer", "answer_note", "answered",
+    "repo", "number", "pr_state", "checks", "review", "column", "collapsed",
     "author", "created", "updated"],
   // An arrow is a diagram line with a direction; it carries no synthesis, so it has no body.
   arrow: ["id", "type", "board", "from", "to", "label", "head", "style", "author", "created", "updated"],

@@ -1,6 +1,6 @@
 // A corkboard. Pin notes, sources, quotes and Infodex cards; draw red string
 // between them (drag from a pin's pushpin, Connect, or the String mode); frame regions
-// (right-drag, or the Frame tool and drag) and give them an address. Double-click the
+// (Shift+right-drag, or the Frame tool and drag) and give them an address. Double-click the
 // board to pin a note there. Tap a string to synthesise it — say how the two connect —
 // and the curator checks it against the Atlas's rules first. Zoom into a card
 // and it becomes its page; zoom back out and it's a card again.
@@ -109,7 +109,7 @@ export async function mount(el, ctx, route, ui) {
     <button class="btn icon small ghost" data-act="board-menu" aria-label="Board settings">${raw(icon("more"))}</button>`);
 
   el.innerHTML = String(html`<div class="cork" id="cork">
-    <div class="cork-viewport" id="cork-vp" tabindex="0" aria-label="Corkboard. Drag to move around, pinch or ctrl+scroll to zoom.">
+    <div class="cork-viewport" id="cork-vp" tabindex="0" aria-label="Corkboard. Drag to move around (or hold Space or the middle mouse button), pinch or ctrl+scroll to zoom.">
       <div class="cork-world" id="cork-world">
         <svg class="cork-strings" id="cork-svg" aria-hidden="true"></svg>
         <div class="cork-pins" id="cork-pins"></div>
@@ -129,7 +129,7 @@ export async function mount(el, ctx, route, ui) {
       <button type="button" role="menuitem" data-tool="image">${raw(icon("camera"))}<span>Picture</span></button>
       <button type="button" role="menuitem" data-tool="diagram" title="A Mermaid flowchart, drawn on the board">◇<span>Diagram</span></button>
       <button type="button" role="menuitem" data-tool="question" title="A question with answers to tap, such as Yes or No, or A, B or C">?<span>Question</span></button>
-      <button type="button" role="menuitem" data-tool="frame" aria-pressed="false" title="Drag on the board to draw a frame (right-drag works any time)">${raw(icon("map"))}<span>Frame</span></button>
+      <button type="button" role="menuitem" data-tool="frame" aria-pressed="false" title="Drag on the board to draw a frame (Shift+right-drag works any time)">${raw(icon("map"))}<span>Frame</span></button>
       <button type="button" role="menuitem" data-tool="string" aria-pressed="false" title="Tap a pin, then another, to tie red string">〰<span>String</span></button>
       <button type="button" role="menuitem" data-tool="arrow" aria-pressed="false" title="Tap a pin, then another, to draw an arrow from the first to the second">→<span>Arrow</span></button>
     </div>
@@ -232,9 +232,31 @@ export async function mount(el, ctx, route, ui) {
     if (r) r.disabled = !history.canRedo();
   }
 
+  let foldInfo = new Map();
+  const FOLD_H = 64;
+  // Every pin on the board, folded away or not: what moves with a frame includes what it hides.
+  const allPins = () => [...parts.pins, ...(parts.hidden || [])];
   function load() {
     board = ctx.store.get(boardId) || board;
     parts = boardParts(ctx.records(), boardId);
+    // A folded frame keeps its contents but doesn't draw them: they're set aside in parts.hidden,
+    // with their strings and arrows, so a big board loads only what's open.
+    const folded = parts.pins.filter((f) => f.kind === "frame" && f.collapsed);
+    foldInfo = new Map();
+    if (folded.length) {
+      const hide = new Set();
+      for (const q of parts.pins) {
+        if (q.kind === "frame" && q.collapsed) continue;
+        const shut = framesOf(q, parts.pins).filter((f) => f.collapsed);
+        if (!shut.length) continue;
+        hide.add(q.id);
+        for (const f of shut) { const i = foldInfo.get(f.id) || { n: 0, q: 0 }; i.n++; if (isOpenQuestion(q)) i.q++; foldInfo.set(f.id, i); }
+      }
+      parts.hidden = parts.pins.filter((q) => hide.has(q.id));
+      parts.pins = parts.pins.filter((q) => !hide.has(q.id));
+      parts.strings = parts.strings.filter((t) => !hide.has(t.from) && !hide.has(t.to));
+      parts.arrows = (parts.arrows || []).filter((t) => !hide.has(t.from) && !hide.has(t.to));
+    } else parts.hidden = [];
     cardsById = Object.fromEntries(ctx.cards().map((c) => [c.id, c]));
     sourcesById = Object.fromEntries(ctx.sources().map((s) => [s.id, s]));
   }
@@ -344,7 +366,14 @@ export async function mount(el, ctx, route, ui) {
     const by = isClaude(p.author) ? html`<span class="pin-by" title="Pinned by Claude">Claude</span>` : "";
     if (p.kind === "frame") {
       const a = p.address || {};
-      return html`<div class="frame-head" data-drag><span class="frame-title">${p.title || "Frame"}</span>${[a.domain, a.perspective, a.scale, a.time].filter(Boolean).map((x) => html`<span class="frame-addr">${x}</span>`)}</div>`;
+      const fi = foldInfo.get(p.id);
+      return html`<div class="frame-head" data-drag><button type="button" class="frame-fold" data-fold aria-expanded="${p.collapsed ? "false" : "true"}" aria-label="${p.collapsed ? "Open" : "Close"} the frame ${p.title || ""}" title="${p.collapsed ? "Open" : "Close"} this frame">${p.collapsed ? "▸" : "▾"}</button><span class="frame-title">${p.title || "Frame"}</span>${[a.domain, a.perspective, a.scale, a.time].filter(Boolean).map((x) => html`<span class="frame-addr">${x}</span>`)}${p.collapsed ? html`<span class="frame-count">${fi?.n || 0} inside${fi?.q ? ` · ${fi.q} question${fi.q === 1 ? "" : "s"}` : ""}</span>` : ""}</div>`;
+    }
+    if (p.kind === "pr") {
+      const label = { draft: "Draft", open: "Open", merged: "Merged", closed: "Closed" }[p.pr_state] || "Pull request";
+      return html`<div class="pr-head"><span class="pr-state pr-${p.pr_state || "open"}">${label}</span>${p.checks ? html`<span class="pr-checks pr-c-${p.checks}" title="Checks: ${p.checks}"></span>` : ""}<span class="pr-repo">${String(p.repo || "").split("/").pop()}</span></div>
+        <div class="pin-title">${p.title || "Pull request"}</div>${lod >= 1 && p.body ? html`<div class="pin-meta">${p.body}</div>` : ""}
+        ${lod >= 1 && p.url ? html`<div class="pin-foot"><a class="pin-open" href="${p.url}" target="_blank" rel="noopener noreferrer">Open on GitHub</a></div>` : ""}`;
     }
     if (p.kind === "question") {
       const open = !p.answer;
@@ -479,7 +508,7 @@ export async function mount(el, ctx, route, ui) {
   const atlasEntries = new Map();
 
   // Frames, notes and pictures resize from their corner (a card keeps its card shape; a picture keeps its own).
-  const resizable = (p) => p.kind === "frame" || p.kind === "note" || p.kind === "diagram" || p.kind === "question" || p.kind === "quote" || p.kind === "link" || (p.kind === "source" && !!imageOf(sourcesById[p.source]));
+  const resizable = (p) => (p.kind === "frame" && !p.collapsed) || p.kind === "note" || p.kind === "diagram" || p.kind === "question" || p.kind === "pr" || p.kind === "quote" || p.kind === "link" || (p.kind === "source" && !!imageOf(sourcesById[p.source]));
   const MIN = { frame: [220, 140], note: [120, 80], diagram: [180, 120] };
 
   function renderPin(p) {
@@ -491,9 +520,9 @@ export async function mount(el, ctx, route, ui) {
       pinsEl.appendChild(node);
     }
     const lod = inlineEditId === p.id ? Math.max(1, lodOf(p)) : lodOf(p);
-    node.className = `pin pin-${p.kind}${p.color ? ` c-${p.color}` : ""}${styleClasses(p)}${selected === p.id || (multi.size > 1 && multi.has(p.id)) ? " sel" : ""}${lifted.has(p.id) ? " lift" : ""}${flash.has(p.id) ? " flash" : ""}${p.kind === "question" ? `${p.answer ? " q-done" : " q-open"}${p.about ? " q-about" : ""}` : ""}${isClaude(p.author) ? " by-claude" : ""}`;
+    node.className = `pin pin-${p.kind}${p.color ? ` c-${p.color}` : ""}${styleClasses(p)}${selected === p.id || (multi.size > 1 && multi.has(p.id)) ? " sel" : ""}${lifted.has(p.id) ? " lift" : ""}${flash.has(p.id) ? " flash" : ""}${p.kind === "question" ? `${p.answer ? " q-done" : " q-open"}${p.about ? " q-about" : ""}` : ""}${p.kind === "frame" && p.collapsed ? " folded" : ""}${isClaude(p.author) ? " by-claude" : ""}`;
     node.dataset.lod = lod;
-    node.style.cssText = `left:${p.x}px;top:${p.y}px;width:${p.w}px;height:${p.h}px;--tilt:${p.kind === "frame" || p.kind === "diagram" ? 0 : tiltOf(p.id)}deg`;
+    node.style.cssText = `left:${p.x}px;top:${p.y}px;width:${p.w}px;height:${p.collapsed && p.kind === "frame" ? FOLD_H : p.h}px;--tilt:${p.kind === "frame" || p.kind === "diagram" ? 0 : tiltOf(p.id)}deg`;
     if (lod === 3) node.style.setProperty("--u", (1 / cam.z).toFixed(4));
     node.innerHTML = String(html`${p.kind !== "frame" ? html`<span class="pushpin" data-pushpin title="Drag to another pin to connect"></span>` : ""}<div class="pin-body">${pinInner(p, lod)}</div>${resizable(p) ? html`<span class="pin-grip" data-grip="se" title="Drag to resize (Shift keeps the shape, Alt from the centre)" aria-hidden="true"></span>${HANDLES.filter((k) => k !== "se").map((k) => html`<span class="pin-h h-${k}" data-grip="${k}" aria-hidden="true"></span>`)}` : ""}`);
     node._lod = lod;
@@ -853,7 +882,38 @@ export async function mount(el, ctx, route, ui) {
   let gesture = null;
   let lastTap = { id: null, t: 0 };
 
+  // The hand: hold the middle mouse button, or hold Space, and drag to move the board from anywhere,
+  // over notes and frames too, as in whiteboard apps.
+  let spaceHeld = false;
+  const typing = (t) => t?.closest?.("input, textarea, select, [contenteditable]");
+  const onSpace = (e) => {
+    if (e.code !== "Space" || typing(e.target) || e.target?.closest?.("button, a") || !vp.isConnected) return;
+    const down = e.type === "keydown";
+    if (down) e.preventDefault();
+    if (spaceHeld === down) return;
+    spaceHeld = down;
+    vp.classList.toggle("hand", down);
+  };
+  document.addEventListener("keydown", onSpace);
+  document.addEventListener("keyup", onSpace);
+  const dropSpace = () => { spaceHeld = false; vp.classList.remove("hand"); };
+  window.addEventListener("blur", dropSpace);
+  ui.cleanup(() => { document.removeEventListener("keydown", onSpace); document.removeEventListener("keyup", onSpace); window.removeEventListener("blur", dropSpace); });
+  // No browser autoscroll on a middle press over the board.
+  vp.addEventListener("mousedown", (e) => { if (e.button === 1) e.preventDefault(); });
+  vp.addEventListener("auxclick", (e) => { if (e.button === 1) e.preventDefault(); });
+
   vp.addEventListener("pointerdown", (e) => {
+    const middle = e.pointerType === "mouse" && e.button === 1;
+    if (middle || (spaceHeld && e.button === 0 && !typing(e.target))) {
+      e.preventDefault();
+      vp.setPointerCapture?.(e.pointerId);
+      cancelAnimationFrame(anim);
+      pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      gesture = { type: "pan", x0: e.clientX, y0: e.clientY, cam: { ...cam }, moved: false, hand: true };
+      vp.classList.add("panning");
+      return;
+    }
     const right = e.pointerType === "mouse" && e.button === 2;
     if (e.button !== 0 && e.pointerType === "mouse" && !right) return;
     if (e.target.closest("a, input, textarea, select, [contenteditable], [data-inline-editor], button:not([data-pushpin])")) return;
@@ -861,7 +921,12 @@ export async function mount(el, ctx, route, ui) {
     vp.setPointerCapture?.(e.pointerId);
     cancelAnimationFrame(anim);
     pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
-    // Right-drag (or the Frame tool) on the board draws a frame — from the board or a frame, not from a note or card.
+    // Right-drag selects several: a box from anywhere, over notes too (Silica's choice, 21 Dec).
+    if (right && !e.shiftKey) {
+      gesture = { type: "marquee", x0: e.clientX, y0: e.clientY, add: new Set(), right: true };
+      return;
+    }
+    // Shift+right-drag (or the Frame tool) on the board draws a frame — from the board or a frame, not from a note or card.
     if ((right || (mode === "frame" && pointers.size === 1)) && !e.target.closest(".pin:not(.pin-frame)")) {
       gesture = { type: "frame-draw", x0: e.clientX, y0: e.clientY, right };
       return;
@@ -917,11 +982,11 @@ export async function mount(el, ctx, route, ui) {
       const moving = new Set(group);
       for (const id of group) {
         const g = pinById(id);
-        if (g?.kind === "frame") for (const q of parts.pins) if (q.id !== g.id && framesOf(q, parts.pins).some((f) => f.id === g.id)) moving.add(q.id);
+        if (g?.kind === "frame") for (const q of allPins()) if (q.id !== g.id && framesOf(q, allPins()).some((f) => f.id === g.id)) moving.add(q.id);
       }
-      for (const q of parts.pins) if (q.kind === "question" && q.about && moving.has(q.about)) moving.add(q.id);
+      for (const q of allPins()) if (q.kind === "question" && q.about && moving.has(q.about)) moving.add(q.id);
       moving.delete(p.id);
-      const carry = [...moving].map((id) => pinById(id)).filter(Boolean).map((q) => ({ q, x: q.x, y: q.y }));
+      const carry = [...moving].map((id) => allPins().find((q) => q.id === id)).filter(Boolean).map((q) => ({ q, x: q.x, y: q.y }));
       history.cut();
       const before = new Map([p, ...carry.map((c) => c.q)].map((q) => [q.id, structuredClone(ctx.store.get(q.id) || q)]));
       gesture = { type: "pin", id: p.id, x0: e.clientX, y0: e.clientY, px: p.x, py: p.y, moved: false, carry, before, shift: e.shiftKey };
@@ -1002,7 +1067,7 @@ export async function mount(el, ctx, route, ui) {
       p.x = sx;
       p.y = sy;
       for (const c of gesture.carry) { c.q.x = Math.round(c.x + (sx - gesture.px)); c.q.y = Math.round(c.y + (sy - gesture.py)); }
-      for (const q of [p, ...gesture.carry.map((c) => c.q)]) { const n = pinEls.get(q.id); n.style.left = `${q.x}px`; n.style.top = `${q.y}px`; }
+      for (const q of [p, ...gesture.carry.map((c) => c.q)]) { const n = pinEls.get(q.id); if (n) { n.style.left = `${q.x}px`; n.style.top = `${q.y}px`; } }
       queueStrings();
     } else if (gesture.type === "resize") {
       const p = pinById(gesture.id);
@@ -1061,6 +1126,8 @@ export async function mount(el, ctx, route, ui) {
     gesture = null;
     if (!g) return;
     if (g.type === "pan") {
+      vp.classList.remove("panning");
+      if (g.hand) return; // the hand only ever moves the board
       if (!g.moved) {
         if (g.frameTap) { if (connectFrom) return; select(g.frameTap); return; }
         // Double-click (or double-tap) the board: a new note, pinned where you clicked.
@@ -1181,6 +1248,7 @@ export async function mount(el, ctx, route, ui) {
   // Escape (or a cancelled touch) while dragging or resizing puts everything back where it was;
   // nothing is saved, so there's nothing to undo.
   function cancelGesture() {
+    vp.classList.remove("panning");
     const g = gesture;
     gesture = null;
     endDragLook();
@@ -1188,7 +1256,7 @@ export async function mount(el, ctx, route, ui) {
       const p = pinById(g.id);
       if (p) { p.x = g.px; p.y = g.py; }
       for (const c of g.carry) { c.q.x = c.x; c.q.y = c.y; }
-      for (const q of [p, ...g.carry.map((c) => c.q)]) if (q) renderPin(q);
+      for (const q of [p, ...g.carry.map((c) => c.q)]) if (q && pinEls.has(q.id)) renderPin(q);
       applyLift(liftFor(selected));
     } else if (g?.type === "resize" && g.moved) {
       const p = pinById(g.id);
@@ -1262,14 +1330,14 @@ export async function mount(el, ctx, route, ui) {
     const moving = new Set(ids);
     for (const id of ids) {
       const g = pinById(id);
-      if (g?.kind === "frame") for (const q of parts.pins) if (q.id !== g.id && framesOf(q, parts.pins).some((f) => f.id === g.id)) moving.add(q.id);
+      if (g?.kind === "frame") for (const q of allPins()) if (q.id !== g.id && framesOf(q, allPins()).some((f) => f.id === g.id)) moving.add(q.id);
     }
-    for (const q of parts.pins) if (q.kind === "question" && q.about && moving.has(q.about)) moving.add(q.id);
+    for (const q of allPins()) if (q.kind === "question" && q.about && moving.has(q.about)) moving.add(q.id);
     const t = performance.now();
     if (t - nudgeAt > 1000) history.cut();
     nudgeAt = t;
     const stamp = now();
-    const recs = [...moving].map((id) => ctx.store.get(id) || pinById(id)).filter(Boolean).map((q) => ({ ...q, x: q.x + d[0], y: q.y + d[1], updated: stamp }));
+    const recs = [...moving].map((id) => ctx.store.get(id)).filter(Boolean).map((q) => ({ ...q, x: q.x + d[0], y: q.y + d[1], updated: stamp }));
     for (const r of recs) if (pinById(r.id)) renderPin({ ...pinById(r.id), x: r.x, y: r.y });
     queueStrings();
     await st.putMany(recs);
@@ -1379,7 +1447,7 @@ export async function mount(el, ctx, route, ui) {
   function showModeHint() {
     if (mode === "string") showHint("String: tap a pin, then another, to tie red string — or drag between them. Tap String again to finish.");
     else if (mode === "arrow") showHint("Arrow: tap a pin, then the pin it points to — or drag from one to the other. Tap Arrow again to finish.");
-    else if (mode === "frame") showHint("Drag on the board to draw a frame, or tap to drop one. (Right-drag draws a frame any time.)");
+    else if (mode === "frame") showHint("Drag on the board to draw a frame, or tap to drop one. (Shift+right-drag draws a frame any time.)");
   }
   function setMode(m) {
     mode = m && mode !== m ? m : null;
@@ -1447,8 +1515,8 @@ export async function mount(el, ctx, route, ui) {
       const dy = to.y - q.y;
       out.set(id, { ...q, x: to.x, y: to.y });
       if (q.kind === "frame") {
-        for (const c of parts.pins) {
-          if (c.id === q.id || moves[c.id] || out.has(c.id) || !framesOf(c, parts.pins).some((f) => f.id === q.id)) continue;
+        for (const c of allPins()) {
+          if (c.id === q.id || moves[c.id] || out.has(c.id) || !framesOf(c, allPins()).some((f) => f.id === q.id)) continue;
           out.set(c.id, { ...c, x: c.x + dx, y: c.y + dy });
         }
       }
@@ -2002,16 +2070,17 @@ export async function mount(el, ctx, route, ui) {
       title: "Board settings",
       body: html`<label class="field"><span>Name</span><input class="input" data-t value="${board.title}" autocomplete="off"></label>
         <label class="field"><span>What it's for</span><input class="input" data-a value="${board.about || ""}" autocomplete="off"></label>
+        ${board.game ? "" : html`<label class="check"><input type="checkbox" data-primer ${board.mindprimer ? "checked" : ""}> <span>Show in MindPrimer <span class="faint">— this board can be opened from the game's scrying glass</span></span></label>`}
         <label class="check"><input type="checkbox" data-autofit ${ctx.settings().corkAutoFit ? "checked" : ""}> <span>Auto-size pin text <span class="faint">— the words grow and shrink to fit each card (a pin set to Fixed in Aa keeps its size)</span></span></label>
         <div class="section-title" style="margin-top:14px">Strings</div>
         ${stringsBlock(ctx.settings())}
-        <p class="small faint">Double-click the board to pin a note · right-drag to draw a frame · String to tie pins together.</p>
+        <p class="small faint">Double-click the board to pin a note · right-drag to select several · Shift+right-drag to draw a frame · String to tie pins together.</p>
         <p class="small faint">${isClaude(board.author) ? "Started by Claude. " : ""}Created ${String(board.created || "").slice(0, 10)}.</p>`,
       foot: html`<button class="btn danger ghost" data-del>${raw(icon("trash"))}Delete board</button><span class="grow"></span><button class="btn" data-close>Cancel</button><button class="btn primary" data-ok>Save</button>`,
       setup: (d, close) => {
         // String looks apply as you pick them (the board behind the sheet shows them straight away).
         wireStringsBlock(d, ctx, () => renderStrings());
-        d.querySelector("[data-ok]").addEventListener("click", () => close({ title: d.querySelector("[data-t]").value.trim(), about: d.querySelector("[data-a]").value.trim(), autofit: d.querySelector("[data-autofit]").checked }));
+        d.querySelector("[data-ok]").addEventListener("click", () => close({ title: d.querySelector("[data-t]").value.trim(), about: d.querySelector("[data-a]").value.trim(), autofit: d.querySelector("[data-autofit]").checked, primer: d.querySelector("[data-primer]")?.checked }));
         d.querySelector("[data-del]").addEventListener("click", () => close({ del: true }));
       },
     });
@@ -2024,7 +2093,7 @@ export async function mount(el, ctx, route, ui) {
       return;
     }
     if (res.autofit !== !!ctx.settings().corkAutoFit) { await ctx.saveSettings({ corkAutoFit: res.autofit }); renderAll(); }
-    await st.put({ ...ctx.store.get(boardId), title: res.title || board.title, about: res.about || undefined, updated: now() });
+    await st.put({ ...ctx.store.get(boardId), title: res.title || board.title, about: res.about || undefined, ...(res.primer === undefined ? {} : { mindprimer: res.primer ? true : undefined }), updated: now() });
     ui.setTitle(res.title || board.title, { back: board.piece ? `#/piece/${board.piece}` : board.experiment ? `#/experiment/${board.experiment}` : "#/boards" });
   }
 
@@ -2080,6 +2149,23 @@ export async function mount(el, ctx, route, ui) {
     if (a === "explode") explodeDiagram(selected);
     if (a === "collapse") collapseFrame(selected);
   });
+  // ---- folding frames: ▾ closes a frame to its title bar (what's inside isn't drawn), ▸ opens it.
+  // Saved on the frame, so it stays folded on every device until you open it.
+  on(pinsEl, "click", "[data-fold]", async (e, b) => {
+    e.stopPropagation();
+    const f = pinById(b.closest(".pin")?.dataset.id);
+    if (!f) return;
+    history.cut();
+    await savePin(f, { collapsed: f.collapsed ? undefined : true });
+    history.cut();
+  });
+  for (const t of ["pointerdown", "dblclick"]) on(pinsEl, t, "[data-fold]", (e) => e.stopPropagation());
+
+  // ---- the look: Cork (the original) or Studio (a calm, flat canvas), per device, chosen in Settings › Corkboard.
+  const corkEl = el.querySelector("#cork");
+  const themeOf = () => { try { return localStorage.getItem("research.board-theme") === "studio" ? "studio" : "cork"; } catch { return "cork"; } };
+  corkEl.classList.toggle("t-studio", themeOf() === "studio");
+
   // ---- question cards: tap an answer; Other lets you write your own; Change takes it back.
   const pinOf = (b) => pinById(b.closest(".pin")?.dataset.id);
   async function answerQuestion(p, answer, note) {

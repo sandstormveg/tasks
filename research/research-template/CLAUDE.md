@@ -61,6 +61,11 @@ are one line per item; open a single board or piece only when it's relevant.
     `answers [board] [--open]`. A question about one note goes on that note with `--on <pin>`; it moves with it.
     Never write an answer yourself and never change a card the owner answered;
     if you need to ask again, pin a new card.
+  - **Project boards** are boards tied to repos (`new-board "<title>" --repos owner/name`), in four columns:
+    Planned, In progress, Needs you, Done. `sync-prs <board>` puts each pull request in its column and asks the
+    owner "Review #n?" (Approve / Changes needed / Later) on what's ready. `plan <board> "<what>"` adds a Planned
+    card. Read the owner's presses with `answers <board>` and act on them in the repo; sync never merges,
+    approves or comments, and neither do you unless the owner's answer or their own words say so.
   - **Website previews:** a link pin you make fetches its page's title, site, description, picture and
     icon (`--no-preview` skips it). `previews [board] [--refresh]` fills in the rest of a board's links,
     notes with a link, and pinned sources. Only the URL is sent (one plain GET, no board text), private

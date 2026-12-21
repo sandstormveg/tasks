@@ -1,5 +1,5 @@
 {
- "version": "0e7bafd93ab7",
+ "version": "9bb5a7af92db",
  "files": [
   "./",
   "data-template/.claude/skills/journal-steward/SKILL.md",
@@ -73,6 +73,7 @@
   "src/core/photo-days.js",
   "src/core/preview.js",
   "src/core/primer.js",
+  "src/core/projects.js",
   "src/core/prompts.js",
   "src/core/recall.js",
   "src/core/search.js",
