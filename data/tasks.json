@@ -167,7 +167,7 @@
           "updated": "2026-12-16T03:22:26.687Z"
         }
       ],
-      "assist": true,
+      "assist": false,
       "claudeNotes": [
         {
           "id": "n-agent-1797780842795cof",
