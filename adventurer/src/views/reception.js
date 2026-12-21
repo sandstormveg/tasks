@@ -4,6 +4,7 @@ import { joyChatPanel, mountJoyChat } from "../ui/joychat.js";
 const key = "adventurer.reception.live-url";
 let mode = "guild";
 let draft = "";
+let deskOpen = true;
 
 export function privateJoyUrl(value) {
   try {
@@ -29,7 +30,15 @@ export function mount(el, ctx, _route, ui) {
   const name = ctx.settings().relayName || "Joy";
   el.innerHTML = String(html`
     <section class="panel" aria-labelledby="reception-title">
-      <h2 id="reception-title">Reception</h2>
+      <div class="reception-heading">
+        <h2 id="reception-title">Reception</h2>
+        <button type="button" class="btn small" data-toggle-desk aria-controls="reception-desk" aria-expanded="true">Hide Desk</button>
+      </div>
+      <div id="reception-desk" class="reception-scene" data-joy-scene data-state="idle" aria-hidden="true">
+        <div class="reception-figure">
+          <img class="reception-full" src="icons/joy/desk/guild.webp" width="159" height="484" alt="">
+        </div>
+      </div>
       <p class="muted">Talk to ${name} from the Guild or open your private desktop chat.</p>
       <div role="group" aria-label="Conversation route">
         <button type="button" class="btn" data-route="guild">Guild · Async</button>
@@ -98,8 +107,36 @@ export function mount(el, ctx, _route, ui) {
     chatField.value = draft;
     chatField.addEventListener("input", () => { draft = chatField.value; });
   }
-  const clean = mountJoyChat(q("[data-joychat]"), ctx, { reception: true });
-  if (clean) ui.cleanup(clean);
+  const scene = q("[data-joy-scene]");
+  const toggle = q("[data-toggle-desk]");
+  const updateDesk = () => {
+    scene.hidden = !deskOpen;
+    toggle.setAttribute("aria-expanded", String(deskOpen));
+    toggle.textContent = deskOpen ? "Hide Desk" : "Show Desk";
+  };
+  toggle.addEventListener("click", () => { deskOpen = !deskOpen; updateDesk(); });
+  updateDesk();
+  let restingState = "idle", returnTimer = null, active = true;
+  const onState = (state) => {
+    if (!active) return;
+    if (state === "answered") {
+      clearTimeout(returnTimer);
+      scene.dataset.state = state;
+      returnTimer = setTimeout(() => {
+        returnTimer = null;
+        scene.dataset.state = restingState;
+      }, 2400);
+    } else {
+      restingState = state;
+      if (!returnTimer) scene.dataset.state = state;
+    }
+  };
+  const clean = mountJoyChat(q("[data-joychat]"), ctx, { reception: true, onState });
+  ui.cleanup(() => {
+    active = false;
+    clearTimeout(returnTimer);
+    clean?.();
+  });
   updateAddress();
   updateMode();
 }

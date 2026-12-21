@@ -5,7 +5,7 @@
 // turn-in with the proof it asks for (GPS check-in, camera-verified reps,
 // photo, journal day, or your word). Accepting puts it on the task list.
 
-import { joyHere, joyOnDesktop, joyLook, placeJoyChat } from "../data/joybridge.js";
+import { joyHere, joyOnDesktop, joyLook } from "../data/joybridge.js";
 import { joyDesk } from "../ui/joydesk.js";
 import { riftHero, fillRift } from "../ui/rift.js";
 import { deskMode } from "../core/joydesk.js";
@@ -16,7 +16,6 @@ import { questMap, mappable } from "../ui/questmap.js";
 import { openEncounter } from "../ui/encounter.js";
 import { OBJECTIVE_TYPES, hasObjectives, objectiveXp, objectiveCount, ready, isDone, isAuto, howItCompletes, markDone, unmark, claimed } from "../core/objectives.js";
 import { speak } from "../ui/voice.js";
-import { joyChatPanel, mountJoyChat } from "../ui/joychat.js";
 import { checkIn } from "../core/geo.js";
 import { geosearchUrl, scoutQuests } from "../core/scout.js";
 import { relayCounter, relayBubble } from "../ui/relay.js";
@@ -74,15 +73,13 @@ export async function mount(el, ctx, route, ui) {
       toast(ready.length === 1 ? `“${ready[0].title}” — its task is done in Tasks. Turn the quest in to claim the XP.` : `${ready.length} quests have their tasks done in Tasks. Turn them in to claim the XP.`, { timeout: 7000 });
     }
     const deskLines = welcome ? welcome.lines : greet(board, { chattiness: s.chattiness });
-    // Joy's chat sits in whichever box she's in: the desk when desktop Joy has stepped over, else the counter.
     const atDesk = joyOnDesktop() && deskMode(s.joyDesk) !== "off";
-    const chat = s.relay ? joyChatPanel(s.relayName, !!ctx.token().token) : "";
     el.innerHTML = String(html`
-      ${atDesk ? joyDesk(s.relayName, joyLook(), deskLines, [balanceTip(d), chat]) : ""}
+      ${atDesk ? joyDesk(s.relayName, joyLook(), deskLines, [balanceTip(d)]) : ""}
       ${filter === "open" ? riftHero(s.theme === "hall") : ""}
       ${s.relay ? (welcome
-        ? relayCounter(s.relayName, welcome.lines, [html`<p class="muted small welcome-src">${welcome.source}</p>`, balanceTip(d), atDesk ? "" : chat])
-        : relayCounter(s.relayName, greet(board, { chattiness: s.chattiness }), [balanceTip(d), atDesk ? "" : chat])) : ""}
+        ? relayCounter(s.relayName, welcome.lines, [html`<p class="muted small welcome-src">${welcome.source}</p>`, balanceTip(d)])
+        : relayCounter(s.relayName, greet(board, { chattiness: s.chattiness }), [balanceTip(d)])) : ""}
       <div class="board-head">
         <div class="rankline"><span class="rank-badge">${d.rank.id}</span><span>${d.rank.title}</span><span class="muted">Lv ${d.level.level} · ${d.xp} XP</span>
           <span class="xpbar" title="${d.level.into} / ${d.level.need} XP to Lv ${d.level.level + 1}"><i style="width:${Math.min(100, Math.round((d.level.into / (d.level.need || 1)) * 100))}%"></i></span></div>
@@ -105,10 +102,9 @@ export async function mount(el, ctx, route, ui) {
           <h2 class="cork-title">Quest Board</h2>
           ${posted.length ? html`<div class="notes">${posted.map(note)}</div>` : html`<p class="cork-empty">Nothing pinned. Scout nearby, file a request, or wait for the guild master's next pass.</p>`}
         </section>`}
+      <p class="small muted">Want to talk to Joy? <a href="#/reception">Open Reception</a>.</p>
       ${worldNoticesAndLog(ctx.store.notices?.doc, new Date(ctx.now()))}`);
     if (filter === "open") fillRift(el, ctx);
-    placeJoyChat(el);
-    mountJoyChat(el.querySelector("[data-joychat]"), ctx);
     // Joy's nudge toward the attribute furthest behind on the radar (core/balance.js).
     function balanceTip(d) {
       const today = ctx.today(), all = ctx.quests();

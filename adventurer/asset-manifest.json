@@ -1,5 +1,5 @@
 {
- "version": "6dc371c70e6b",
+ "version": "fe676f107404",
  "files": [
   "./",
   "fonts/caveat-700.woff2",
@@ -8,6 +8,7 @@
   "fonts/im-fell-english-sc.woff2",
   "fonts/press-start-2p-OFL.txt",
   "fonts/press-start-2p.woff2",
+  "icons/hall/reception-walnut.webp",
   "icons/hall/reception.webp",
   "icons/icon.svg",
   "icons/joy/calm.webp",

@@ -147,6 +147,7 @@ export async function mount(el, ctx, route, ui) {
         <div class="row"><button type="button" class="btn" data-a="sync">Sync now</button></div>
         <div data-version>${versionBlock()}</div>`)}
       ${section("appearance", "Appearance", html`
+        <p class="small muted">Changes how Joy looks in Reception, not the chat model or how messages are sent.</p>
         <label class="field"><span>Theme ${tip("Guild Hall: parchment notices pinned to a walnut board, wax seals and lantern light, to match MindPrimer.")}</span>
           <select class="input" name="theme"><option value="" ${s.theme !== "hall" ? "selected" : ""}>Terminal (default)</option><option value="hall" ${s.theme === "hall" ? "selected" : ""}>Guild Hall</option></select></label>`)}
       ${section("characters", "Characters & voice", html`

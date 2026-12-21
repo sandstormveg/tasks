@@ -9,7 +9,7 @@
 
 .test-panel, .train-day, .train-record { margin-top: 16px; }
 .test-panel { background: var(--panel); border: 1px solid var(--grid); border-radius: 8px; padding: 12px; }
-.test-panel h3, .train-day h3, .train-record h3 { font-size: .85rem; letter-spacing: .12em; text-transform: uppercase; color: var(--accent-2); margin: 0 0 10px; }
+.test-panel > summary, .train-day h3, .train-record h3 { font-size: .85rem; letter-spacing: .12em; text-transform: uppercase; color: var(--accent-2); margin: 0 0 10px; }
 .prereq > div:not(.xpbar) { display: flex; justify-content: space-between; font-size: .88rem; }
 .prereq .xpbar { margin: 4px 0 10px; }
 
@@ -34,3 +34,6 @@
 @media (max-width: 520px) { .mission { flex-wrap: wrap; } .mission .btn { width: 100%; } }
 .free-sets { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 12px; }
 .free-sets .muted { flex-basis: 100%; }
+
+.test-panel > summary { cursor: pointer; font-weight: 700; min-height: 24px; padding: 6px 0; }
+.test-panel:not([open]) > summary { margin-bottom: 0; }
