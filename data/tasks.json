@@ -369,23 +369,6 @@
       "category": "Interested in",
       "created": "2026-12-19",
       "notes": ""
-    },
-    {
-      "id": "go-to-coles-mxwpulh0",
-      "title": "go to Coles",
-      "category": "Support",
-      "created": "2026-12-21",
-      "notes": "",
-      "assist": false,
-      "noteItems": [
-        {
-          "id": "n-mxwpuy0kqnfy",
-          "text": "get oats",
-          "done": false,
-          "created": "2026-12-21T03:29:38.996Z",
-          "updated": "2026-12-21T03:29:38.996Z"
-        }
-      ]
     }
   ]
 }
