@@ -401,6 +401,14 @@
           "updated": "2026-12-21T03:29:38.996Z"
         }
       ]
+    },
+    {
+      "id": "milk-mxwqojdn",
+      "title": "Milk",
+      "category": "Groceries",
+      "created": "2026-12-21",
+      "notes": "",
+      "assist": false
     }
   ]
 }
