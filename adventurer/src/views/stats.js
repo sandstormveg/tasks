@@ -10,6 +10,7 @@
 
 import { html, raw, sheet, toast, promptSheet } from "../ui/dom.js";
 import { guildCard, deedsDetails } from "../ui/guildcard.js";
+import { permitPortrait, receivePermitPortrait } from "../data/permit-portrait.js";
 import { cardOf, cardStyle } from "../core/permit.js";
 import { METRICS, ATTRIBUTES, NORMS_VERSION, HOW_TO_RAISE } from "../core/norms.js";
 import { TIERS, LEVEL_NOTE, radarPoint, snapshot } from "../core/stats.js";
@@ -33,7 +34,7 @@ export async function mount(el, ctx, route, ui) {
       ? `Steps: ${Number(stepsToday).toLocaleString("en-AU")} today · +${Math.floor(Number(stepsToday) / STEPS_PER_VIT)}`
       : "";
     el.innerHTML = String(html`
-      ${guildCard(card, { style: cardStyle(s.cardStyle), portrait: ctx.store.portrait })}
+      ${guildCard(card, { style: cardStyle(s.cardStyle), portrait: permitPortrait(ctx) })}
       <section class="card-xp">
         <div class="rankline small"><span class="rank-badge">${d.rank.id}</span><span>Guild grade: ${d.rank.title}</span></div>
         <div class="xpbar" role="progressbar" aria-valuenow="${d.level.into}" aria-valuemax="${d.level.need}" aria-label="XP to next level"><i style="width:${xpPct}%"></i></div>
@@ -52,7 +53,12 @@ export async function mount(el, ctx, route, ui) {
       </details>`);
   };
   draw();
-  ui.onStore((c) => { if (["quest", "sync", "stats", "settings", "showcase"].includes(c.op)) draw(); });
+  const refreshPortrait = () => receivePermitPortrait(ctx).catch(() => {});
+  refreshPortrait();
+  ui.onStore((c) => {
+    if (["quest", "sync", "stats", "settings", "showcase", "portrait"].includes(c.op)) draw();
+    if (c.op === "sync-end") refreshPortrait();
+  });
 
   el.addEventListener("click", async (e) => {
     if (e.target.closest("[data-card-name]")) {

@@ -2,7 +2,7 @@
 // tasks-data repo (guild-log/asks/); desktop Joy on om answers it, usually within a minute or two
 // while she's running. No AI runs in the app: it only writes the message and reads the answer.
 import { html, escapeHtml, errorToast } from "./dom.js";
-import { QuestRemote } from "../data/github.js";
+import { QuestRemote, joyAskId } from "../data/github.js";
 import { visibleItems } from "../core/joyinbox.js";
 import { receiptLine, receiptChanged } from "../core/joyreceipt.js";
 
@@ -19,10 +19,17 @@ function suggestions(items) {
       : `<small class="muted">${escapeHtml(STATUS[i.status] || i.status)}</small>`}</div></div>`).join("");
 }
 
-function bubbles(asks, name) {
+export function receptionReceipt(ask) {
+  if (ask.status === "answered") return "Answered";
+  if (ask.status === "closed") return "Closed";
+  return receiptLine(ask.receipt) || (ask.acked ? "Picked up" : "Queued");
+}
+
+function bubbles(asks, name, reception) {
+  const label = (a) => reception ? receptionReceipt(a) : receiptLine(a.receipt);
   if (!asks.length) return `<p class="small muted">No messages yet. Say hello.</p>`;
   return asks.map((a) => `<div class="jc-me">${escapeHtml(a.text)}</div>` +
-    (receiptLine(a.receipt) ? `<div class="jc-receipt small muted">${escapeHtml(receiptLine(a.receipt))}</div>` : "") +
+    (label(a) ? `<div class="jc-receipt small muted">${escapeHtml(label(a))}</div>` : "") +
     (a.status === "answered"
     ? `<div class="jc-joy"><b>${escapeHtml(name)}:</b> ${escapeHtml(a.answer || "")}</div>`
     : `<div class="jc-joy jc-wait"><b>${escapeHtml(name)}:</b> …</div>`)).join("");
@@ -33,6 +40,7 @@ const idleLine = (name) => `${name} is at the counter.`;
 
 // Kept between board redraws (switching filters redraws the board), so it doesn't refetch every time.
 let memo = null;
+const pendingReception = new Map();
 const MEMO_MS = 60000;
 
 /** The chat that sits inside Joy's counter: suggestions, the last few messages and a box to write in. */
@@ -48,13 +56,14 @@ export function joyChatPanel(name, hasToken) {
 }
 
 /** Wire up a panel from joyChatPanel. Polls for answers only while a message is waiting and the panel is on screen. */
-export function mountJoyChat(root, ctx) {
+export function mountJoyChat(root, ctx, { reception = false } = {}) {
   if (!root) return;
   const { token } = ctx.token();
   if (!token) return;
   const s = ctx.settings();
   const name = s.relayName || "Joy";
   const remote = new QuestRemote({ token, owner: s.owner, repo: s.repo, folder: s.folder });
+  const pendingKey = s.owner + "/" + s.repo;
   let asks = memo?.asks || [];
   let inbox = memo?.inbox || [];
   let timer = 0;
@@ -64,24 +73,25 @@ export function mountJoyChat(root, ctx) {
   const box = root.querySelector("[data-inbox]");
   const portrait = root.closest(".relay, .joy-desk")?.querySelector(".portrait");
   const remember = () => { memo = { asks, inbox, at: Date.now() }; };
-  const draw = () => { log.innerHTML = bubbles(asks, name); log.scrollTop = log.scrollHeight; };
+  const draw = () => { log.innerHTML = bubbles(asks, name, reception); log.scrollTop = log.scrollHeight; };
   const drawInbox = () => { box.innerHTML = suggestions(visibleItems(inbox)); };
   const talk = (text) => {   // her portrait's mouth moves for roughly as long as the answer takes to read
     if (!portrait) return;
     portrait.classList.add("talking");
     setTimeout(() => portrait.classList.remove("talking"), Math.min(4000, Math.max(900, text.length * 40)));
   };
-  const waiting = () => asks.some((a) => a.status !== "answered");
-  const say = () => { status.textContent = waiting() ? waitLine(name) : idleLine(name); };
+  const open = (a) => !["answered", "closed"].includes(a.status);
+  const waiting = () => asks.some(open);
+  const say = () => { status.textContent = reception && pendingReception.has(pendingKey) ? "Send not confirmed. Keep the same message and press Check send." : waiting() ? (reception ? "Waiting for a Guild reply." : waitLine(name)) : idleLine(name); };
   const schedule = () => { clearTimeout(timer); if (root.isConnected && waiting()) timer = setTimeout(poll, POLL_MS); };
   async function poll() {
     if (!root.isConnected) return;
     try {
       for (const [i, a] of asks.entries()) {
-        if (a.status === "answered") continue;
+        if (!open(a)) continue;
         const got = await remote.readJoyAsk(`${a.id}.json`);
         if (got?.status === "answered") { asks[i] = got; draw(); talk(got.answer || ""); }
-        else if (got && receiptChanged(a, got)) { asks[i] = got; draw(); }
+        else if (got && (receiptChanged(a, got) || a.status !== got.status || Boolean(a.acked) !== Boolean(got.acked))) { asks[i] = got; draw(); }
       }
       remember();
       say();
@@ -110,7 +120,10 @@ export function mountJoyChat(root, ctx) {
     (async () => {
       try {
         const names = (await remote.listJoyAsks()).slice(-8);
-        asks = (await Promise.all(names.map((n) => remote.readJoyAsk(n)))).filter(Boolean);
+        const loaded = (await Promise.all(names.map((n) => remote.readJoyAsk(n)))).filter(Boolean);
+        const byId = new Map(loaded.map((a) => [a.id, a]));
+        for (const a of asks) if (!byId.has(a.id)) byId.set(a.id, a);
+        asks = [...byId.values()].sort((a, b) => a.id.localeCompare(b.id));
         draw(); say(); remember(); schedule();
       } catch (err) { status.textContent = `Couldn't load messages: ${err.message}`; }
     })();
@@ -130,6 +143,8 @@ export function mountJoyChat(root, ctx) {
     drawInbox();
   });
   const form = root.querySelector("[data-send]");
+  const sendButton = form.querySelector("button");
+  if (reception && pendingReception.has(pendingKey)) sendButton.textContent = "Check send";
   form.elements.text.addEventListener("keydown", (e) => {   // Enter sends; Shift+Enter for a new line
     if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); form.requestSubmit(); }
   });
@@ -138,16 +153,50 @@ export function mountJoyChat(root, ctx) {
     const field = form.elements.text;
     const text = field.value.trim();
     if (!text) return;
-    const btn = form.querySelector("button");
+    const btn = sendButton;
+    if (btn.disabled) return;
+    let pending = reception ? pendingReception.get(pendingKey) : null;
+    if (pending && pending.text !== text) {
+      status.textContent = "Check the previous send first. Its text has been restored.";
+      field.value = pending.text;
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+      return;
+    }
     btn.disabled = true;
+    if (reception) status.textContent = pending ? "Checking that message…" : "Saving to the Guild inbox…";
     try {
       await remote.checkPrivate();
-      asks.push(await remote.newJoyAsk(text));
-      field.value = "";
+      let sent;
+      if (pending) sent = await remote.readJoyAsk(joyAskId(pending.at) + ".json");
+      if (sent && sent.text !== text) {
+        pendingReception.delete(pendingKey);
+        throw new Error("A different message used that timestamp. Press Send to try again.");
+      }
+      if (!sent) {
+        if (reception && !pending) {
+          pending = { text, at: new Date() };
+          pendingReception.set(pendingKey, pending);
+        }
+        sent = await remote.newJoyAsk(text, pending?.at);
+      }
+      if (reception) pendingReception.delete(pendingKey);
+      if (!asks.some((a) => a.id === sent.id)) asks.push(sent);
+      if (field.value.trim() === text) {
+        field.value = "";
+        field.dispatchEvent(new Event("input", { bubbles: true }));
+      }
       draw(); remember();
-      status.textContent = `Sent. ${name} usually answers within a minute or two while her desktop is on.`;
+      status.textContent = reception ? (sent.status === "answered" ? "Answered." : "Queued. Joy will reply here.") : "Sent. " + name + " usually answers within a minute or two while her desktop is on.";
       schedule();
-    } catch (err) { errorToast(err, "Couldn't send"); }
-    btn.disabled = false;
+    } catch (err) {
+      if (reception) status.textContent = pendingReception.has(pendingKey)
+        ? "Send not confirmed. Check send will look for this exact message first."
+        : "Couldn’t send: " + err.message + ". Your draft is still here.";
+      else errorToast(err, "Couldn't send");
+    } finally {
+      btn.disabled = false;
+      if (reception) btn.textContent = pendingReception.has(pendingKey) ? "Check send" : "Send";
+    }
   });
+  return () => clearTimeout(timer);
 }

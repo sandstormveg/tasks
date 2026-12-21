@@ -3,7 +3,7 @@
 // sections are open is remembered on this device. Every setting keeps its name and
 // stored key; only the layout and grouping changed.
 
-import { html, toast, confirmSheet } from "../ui/dom.js";
+import { html, toast, errorToast, confirmSheet } from "../ui/dom.js";
 import { DESK_MODES, deskMode } from "../core/joydesk.js";
 import { workoutStatus } from "../ui/health.js";
 import { AGE_BANDS } from "../core/norms.js";
@@ -14,6 +14,7 @@ import { coachVoice } from "../ui/coach.js";
 import { canAutoCheckin, requestAlways } from "../data/checkin.js";
 import { CARD_STYLES, cardStyle } from "../core/permit.js";
 import { portraitFromFile } from "../ui/guildcard.js";
+import { permitPortrait, usesSharedPortrait, receivePermitPortrait, sharePermitPortrait, stopPermitPortraitSync, removeSharedPermitPortrait } from "../data/permit-portrait.js";
 import { canSignIn, startSignIn, awaitSignIn, cancelSignIn, checkUpdate, installUpdate } from "../data/shell.js";
 
 const when = (iso) => {
@@ -203,7 +204,7 @@ export async function mount(el, ctx, route, ui) {
           <li><b>Scouting:</b> one Wikipedia request with your position blurred to about a kilometre; Wikipedia never sees where you are.</li>
           <li><b>Check-ins:</b> only the distance from a quest place is saved, never where you stood.</li>
           <li><b>Camera:</b> frames are counted on this device and never uploaded.</li>
-          <li><b>Guild card and voice:</b> your card name, picture and device voice stay on this device.</li>
+          <li><b>Guild card and voice:</b> your name and device voice stay on this device. Your portrait does too, unless you choose Share portrait.</li>
         </ul>`)}
       ${section("advanced", "Advanced", html`
         <label class="check"><input type="checkbox" name="deviceFallback" ${s.deviceFallback ? "checked" : ""}> Device voice for lines without a Piper clip ${tip("Joy and the coach use the device voice for sentences the clips don't cover. With this off, those sentences are skipped rather than said in another voice.")}</label>
@@ -212,8 +213,16 @@ export async function mount(el, ctx, route, ui) {
           <label class="field"><span>Name on your card</span><input class="input" name="cardName" value="${s.cardName || ""}" maxlength="40" autocomplete="off" placeholder="Enter your name"></label>
           <label class="field"><span>Card style</span><select class="input" name="cardStyle">${CARD_STYLES.map((c) => html`<option value="${c.id}" ${cardStyle(s.cardStyle) === c.id ? "selected" : ""}>${c.label}</option>`)}</select></label>
         </div>
-        <label class="field"><span>Portrait ${tip("Optional; otherwise a sigil from your initials. The name and picture stay on this device. They aren't synced or uploaded anywhere.")}</span><input class="input" type="file" accept="image/*" data-portrait></label>
-        ${ctx.store.portrait ? html`<div class="row"><img src="${ctx.store.portrait}" alt="Current portrait" width="48" height="60" style="object-fit:cover;border-radius:4px"><button type="button" class="btn small" data-a="portrait-clear">Remove picture</button></div>` : ""}`)}
+        <label class="field"><span>Portrait ${tip("Optional; otherwise a sigil from your initials. Your local picture is never uploaded automatically.")}</span><input class="input" type="file" accept="image/*" data-portrait></label>
+        ${ctx.store.portrait ? html`<div class="row"><img src="${ctx.store.portrait}" alt="Portrait stored on this device" width="48" height="60" style="object-fit:cover;border-radius:4px"><button type="button" class="btn small" data-a="portrait-clear">Remove local picture</button></div>` : ""}`)}
+      <p class="small muted">${usesSharedPortrait(ctx) ? "Using the shared portrait on this device when available." : "Portrait is local on this device."} Sharing stores a resized image in the private sync repository, whose history can retain old copies.</p>
+      <div class="row">
+        ${ctx.store.portrait ? html`<button type="button" class="btn small" data-a="portrait-share">Share this device’s portrait</button>` : ""}
+        <button type="button" class="btn small" data-a="portrait-use">Use shared portrait</button>
+        ${usesSharedPortrait(ctx) ? html`<button type="button" class="btn small" data-a="portrait-stop">Use only local portrait</button>
+          <button type="button" class="btn small" data-a="portrait-unshare">Remove shared portrait</button>` : ""}
+      </div>
+      ${usesSharedPortrait(ctx) && permitPortrait(ctx) !== ctx.store.portrait && permitPortrait(ctx) ? html`<p class="small"><img src="${permitPortrait(ctx)}" alt="Shared permit portrait" width="48" height="60" style="object-fit:cover;border-radius:4px"> Shared preview</p>` : ""}
       <div class="row"><button class="btn primary" type="submit">Save</button></div>
     </form>`);
     fillVoices(el.querySelector("[data-voices]"), s.voiceName);
@@ -265,6 +274,24 @@ export async function mount(el, ctx, route, ui) {
       const [who] = pv.split(":"), text = line(who);
       if (!hasClips(pv, text)) toast("That voice isn't on this device yet; the device voice will say it.");
       speak(text, who === "brass" ? { ...coachVoice(coachOpts(form())), pack: pv } : { ...voiceOpts(form()), pack: pv });
+    }
+    if (["portrait-share", "portrait-use", "portrait-stop", "portrait-unshare"].includes(a)) {
+      if (a === "portrait-stop") { stopPermitPortraitSync(ctx); toast("Using only the local portrait."); return draw(); }
+      if (a === "portrait-share" && !await confirmSheet("Share this device’s portrait?", {
+        confirm: "Share", detail: "This replaces the shared portrait in the private sync repository. People with repository access can see it. Git history can retain older copies.",
+      })) return;
+      if (a === "portrait-unshare" && !await confirmSheet("Remove the shared portrait?", {
+        confirm: "Remove shared portrait", detail: "This removes the shared copy from the current version. It does not erase Git history or other devices’ local pictures.",
+      })) return;
+      const btn = e.target.closest("[data-a]");
+      if (btn) btn.disabled = true;
+      try {
+        if (a === "portrait-share") { await sharePermitPortrait(ctx, ctx.store.portrait); toast("Shared privately. On your other device, select Use shared portrait."); }
+        if (a === "portrait-use") toast(await receivePermitPortrait(ctx, { enable: true }) ? "Using the shared portrait." : "No shared portrait yet. Share it from the device that has it.");
+        if (a === "portrait-unshare") { await removeSharedPermitPortrait(ctx); toast("Shared portrait removed from the current version."); }
+      } catch (err) { errorToast(err, "Couldn’t update the permit portrait"); }
+      finally { if (btn) btn.disabled = false; }
+      return draw();
     }
     if (a === "portrait-clear") { ctx.store.setPortrait(""); toast("Picture removed."); return draw(); }
     if (a === "signin") return signIn();
