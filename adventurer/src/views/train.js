@@ -63,6 +63,7 @@ export async function mount(el, ctx, route, ui) {
   // Warm the pose model now (download + GPU setup) so the camera draws straight away.
   import("../vision/reps-sheet.js").then((m) => m.preloadPose()).catch(() => {});
   const draw = () => {
+    const testOpen = !!el.querySelector("details[data-grade-test]")?.open;
     const today = ctx.today();
     const quests = ctx.quests();
     const profile = ctx.store.profile();
@@ -89,7 +90,6 @@ export async function mount(el, ctx, route, ui) {
         </div>
       </section>
       ${!profile.sex || !profile.ageBand ? html`<p class="notice">Push-up targets come from population norms for your sex and age band. Set them in <a href="#/settings">Settings</a> — until then the targets are for men 20–29.</p>` : ""}
-      ${next ? testPanel(el2, profile) : html`<p class="empty">You've passed every grade. The trainer keeps setting max sets so you can see where you stand.</p>`}
       <section class="train-day">
         <h3>Today from the trainer</h3>
         ${endure ? enduranceRow(endure, stepsClaim(stepDays, today)) : ""}
@@ -104,6 +104,7 @@ export async function mount(el, ctx, route, ui) {
           <button class="btn ghost" data-rest>⏱ Rest 90s</button>
         </div>
       </section>
+      ${next ? testPanel(el2, profile, testOpen) : html`<p class="empty">You've passed every grade. The trainer keeps setting max sets so you can see where you stand.</p>`}
       ${record.length ? html`<section class="train-record"><h3>Test record</h3>${record.map(attemptRow)}</section>` : ""}
       <details class="footnote"><summary>How grades work</summary>
         <p>Your grade only changes by passing a grade test: one camera-counted set per exercise, each reaching its target, in one sitting. You can't skip a grade. To sit a test you need training days (a day with at least one camera-counted set from the trainer) and quests from the rest of your life (tasks, reading, places), both since your last promotion: ${Object.entries(PREREQ).map(([g, p]) => `${g} ${p.sessions}+${p.life}`).join(", ")}. Fail a test and you can retake it after ${RETAKE_DAYS} days.</p>
@@ -160,10 +161,10 @@ function postToday(ctx) {
   } catch (err) { errorToast(err, "The trainer couldn't post today's missions"); }
 }
 
-function testPanel(e, profile) {
+function testPanel(e, profile, open) {
   const pct = (n) => Math.min(100, Math.round((n.have / n.need) * 100));
-  return html`<section class="test-panel">
-    <h3>${e.next.id}-grade test</h3>
+  return html`<details class="test-panel" data-grade-test ${open ? "open" : ""}>
+    <summary>${e.next.id}-grade test</summary>
     <div class="prereq">
       <div><span>Training days</span><span class="muted">${Math.min(e.sessions.have, e.sessions.need)}/${e.sessions.need}</span></div>
       <div class="xpbar" role="progressbar" aria-label="Training days" aria-valuenow="${e.sessions.have}" aria-valuemax="${e.sessions.need}"><i style="width:${pct(e.sessions)}%"></i></div>
@@ -183,7 +184,7 @@ function testPanel(e, profile) {
     <p class="muted small">Best is your top camera-counted set in the last 30 days.</p>
     ${e.eligible ? html`<button class="btn primary" data-sit>Sit the ${e.next.id}-grade test</button>`
       : html`<p class="muted">To sit it: ${e.missing.join("; ")}.</p>`}
-  </section>`;
+  </details>`;
 }
 
 function enduranceRow(q, claim) {

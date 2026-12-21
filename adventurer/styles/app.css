@@ -560,3 +560,28 @@ body.stamp .content { animation: stamp .9s ease-out; }
 .curio.empty { border: 1px dashed var(--border); opacity: .5; }
 .curio.filled { background: #f3e2bb; color: #2b2118; box-shadow: inset 0 0 0 2px #d9b35a; font-size: .85rem; }
 @media (prefers-reduced-motion: reduce) { .rift-glint { animation: none; opacity: .8; } }
+
+/* A second station in the same Guild Hall. The background shows the left, empty
+   side of the hall art; Joy's classic expressions are a separate layer. */
+.reception-heading { display: flex; align-items: center; justify-content: space-between; gap: .75rem; margin-bottom: .75rem; }
+.reception-heading h2 { margin: 0; }
+.reception-scene {
+  isolation: isolate; overflow: hidden; position: relative; height: clamp(228px, 59vw, 360px);
+  margin-bottom: 14px; border-radius: 12px; border: 1px solid #876638;
+  background: #281b15 url("../icons/hall/reception-walnut.webp") center / cover no-repeat;
+}
+.reception-scene[hidden] { display: none; }
+.reception-figure {
+  position: absolute; bottom: 9%; right: 16%; height: 73%; aspect-ratio: 159 / 484;
+  transform-origin: center 97%;
+}
+.reception-figure::before {
+  content: ""; position: absolute; z-index: -1; width: 91%; height: 6%;
+  bottom: -1%; left: 4%; background: #170f0cb0; filter: blur(4px); border-radius: 50%;
+}
+.reception-full { display: block; width: 100%; height: 100%; object-fit: contain; object-position: bottom; }
+.reception-scene[data-state="answered"] .reception-figure { animation: reception-nod 420ms ease-out; }
+@keyframes reception-nod { 45% { transform: rotate(-2deg) scaleY(.985); } }
+@media (prefers-reduced-motion: reduce) {
+  .reception-scene[data-state="answered"] .reception-figure { animation: none; }
+}

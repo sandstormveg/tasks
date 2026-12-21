@@ -56,7 +56,7 @@ export function joyChatPanel(name, hasToken) {
 }
 
 /** Wire up a panel from joyChatPanel. Polls for answers only while a message is waiting and the panel is on screen. */
-export function mountJoyChat(root, ctx, { reception = false } = {}) {
+export function mountJoyChat(root, ctx, { reception = false, onState = () => {} } = {}) {
   if (!root) return;
   const { token } = ctx.token();
   if (!token) return;
@@ -82,19 +82,25 @@ export function mountJoyChat(root, ctx, { reception = false } = {}) {
   };
   const open = (a) => !["answered", "closed"].includes(a.status);
   const waiting = () => asks.some(open);
-  const say = () => { status.textContent = reception && pendingReception.has(pendingKey) ? "Send not confirmed. Keep the same message and press Check send." : waiting() ? (reception ? "Waiting for a Guild reply." : waitLine(name)) : idleLine(name); };
+  const pose = () => {
+    const pending = asks.filter(open);
+    return pending.some((a) => a.acked || a.receipt?.state === "picked up") ? "picked-up" : pending.length ? "queued" : "idle";
+  };
+  const say = () => { onState(pose()); status.textContent = reception && pendingReception.has(pendingKey) ? "Send not confirmed. Keep the same message and press Check send." : waiting() ? (reception ? "Waiting for a Guild reply." : waitLine(name)) : idleLine(name); };
   const schedule = () => { clearTimeout(timer); if (root.isConnected && waiting()) timer = setTimeout(poll, POLL_MS); };
   async function poll() {
     if (!root.isConnected) return;
     try {
+      let answered = false;
       for (const [i, a] of asks.entries()) {
         if (!open(a)) continue;
         const got = await remote.readJoyAsk(`${a.id}.json`);
-        if (got?.status === "answered") { asks[i] = got; draw(); talk(got.answer || ""); }
+        if (got?.status === "answered") { asks[i] = got; draw(); talk(got.answer || ""); answered = true; }
         else if (got && (receiptChanged(a, got) || a.status !== got.status || Boolean(a.acked) !== Boolean(got.acked))) { asks[i] = got; draw(); }
       }
       remember();
       say();
+      if (answered) onState("answered");
       misses = 0;
     } catch (err) {
       misses += 1;
@@ -186,6 +192,7 @@ export function mountJoyChat(root, ctx, { reception = false } = {}) {
         field.dispatchEvent(new Event("input", { bubbles: true }));
       }
       draw(); remember();
+      onState(sent.status === "answered" ? "answered" : pose());
       status.textContent = reception ? (sent.status === "answered" ? "Answered." : "Queued. Joy will reply here.") : "Sent. " + name + " usually answers within a minute or two while her desktop is on.";
       schedule();
     } catch (err) {
