@@ -12,7 +12,6 @@
 
 import { html, sheet, toast, errorToast, confirmSheet } from "../ui/dom.js";
 import { complete, localDay } from "../core/quests.js";
-import { trackJog } from "../ui/jog.js";
 import { healthToday, healthCard, openHealthSettings, workoutStatus } from "../ui/health.js";
 import { stepsClaim, claimFromSteps } from "../core/endurance.js";
 import { health } from "../data/health.js";
@@ -30,11 +29,37 @@ const NAME = { pushup: "Push-ups", squat: "Squats", situp: "Sit-ups", pullup: "P
 const who = (p) => `${p.sex === "female" ? "women" : "men"} ${(p.ageBand || "20-29").replace("-", "–")}`;
 
 // Health Connect is read only while Train is open; today's total is written at most every ten minutes.
-let todayHealth;
 let lastStepsWrite = 0;
 
 export async function mount(el, ctx, route, ui) {
   postToday(ctx);
+  const nativeHealth = !!health();
+  let todayHealth, reading = false, active = true;
+  const redrawHealth = () => {
+    const target = el.querySelector("[data-train-health]");
+    if (target) target.innerHTML = String(healthCard(todayHealth, {
+      native: nativeHealth, reading, synced: ctx.store.steps?.days?.[ctx.today()],
+    }));
+  };
+  async function checkHealth() {
+    if (!active || reading) return;
+    reading = true;
+    redrawHealth();
+    try {
+      const h = await healthToday();
+      if (!active) return;
+      todayHealth = h;
+      if (h?.granted && !h.error && h.steps > 0 && dueStepsWrite(lastStepsWrite, Date.now())) {
+        lastStepsWrite = Date.now();
+        ctx.saveSteps(ctx.today(), h.steps).catch(() => { lastStepsWrite = 0; });
+      }
+    } catch {
+      todayHealth = { available: true, granted: true, error: true };
+    } finally {
+      reading = false;
+      if (active) redrawHealth();
+    }
+  }
   // Warm the pose model now (download + GPU setup) so the camera draws straight away.
   import("../vision/reps-sheet.js").then((m) => m.preloadPose()).catch(() => {});
   const draw = () => {
@@ -54,7 +79,7 @@ export async function mount(el, ctx, route, ui) {
     const line = coachGreet({ sets: todays.length, done: todays.filter((q) => q.status === "done" || q.status === "failed").length, rest: !!plan?.rest, ready: !!(el2.eligible && next), next: next?.id }, seedOf(today));
     el.innerHTML = String(html`
       ${coachCounter(coachName(s), line)}
-      ${healthCard(todayHealth)}
+      <div data-train-health>${healthCard(todayHealth, { native: nativeHealth, reading, synced: stepDays[today] })}</div>
       ${workoutStatus(ctx.store.lastImport)}
       <section class="grade-head">
         <div class="grade-badge">${grade.id}</div>
@@ -76,7 +101,6 @@ export async function mount(el, ctx, route, ui) {
         <div class="free-sets">
           <span class="muted small">Free set, any day, counted by the camera:</span>
           ${FREE.map((ex) => html`<button class="btn" data-free="${ex}">◉ ${ex}s</button>`)}
-          ${JOGS.map((n) => html`<button class="btn" data-jog="${n}">➶ Jog ${n.toLocaleString()}</button>`)}
           <button class="btn ghost" data-rest>⏱ Rest 90s</button>
         </div>
       </section>
@@ -87,13 +111,23 @@ export async function mount(el, ctx, route, ui) {
         <p>The trainer starts with an assessment max set, then sets you about 70% of your best and adds a rep each time you hit it, re-tests your max weekly, and rests you after three days in a row. It's a fixed rule, not an AI.</p>
       </details>`);
   };
-  todayHealth = undefined;
   draw();
-  if (health()) refreshHealth(ctx, draw);
+  if (nativeHealth) {
+    const whenVisible = () => { if (document.visibilityState === "visible") checkHealth(); };
+    checkHealth();
+    const interval = setInterval(whenVisible, 30000);
+    document.addEventListener("visibilitychange", whenVisible);
+    ui.cleanup(() => {
+      active = false;
+      clearInterval(interval);
+      document.removeEventListener("visibilitychange", whenVisible);
+    });
+  }
   ctx.importWorkouts();
   ui.onStore((c) => { if (["quest", "sync", "sync-end", "stats"].includes(c.op)) draw(); });
 
   el.addEventListener("click", async (e) => {
+    if (e.target.closest("[data-refresh-health]")) return Promise.all([checkHealth(), ctx.importWorkouts()]);
     if (e.target.closest("[data-hc-open]")) return openHealthSettings();
     if (e.target.closest("[data-allow-workouts]")) return ctx.allowWorkouts();
     const c = e.target.closest("[data-claim-endure]");
@@ -111,7 +145,6 @@ export async function mount(el, ctx, route, ui) {
     if (e.target.closest("[data-sit]")) return sitTest(ctx);
     const f = e.target.closest("[data-free]");
     if (f) return runMission(ctx, freeSet(ctx, f.dataset.free));
-    if (e.target.closest("[data-jog]")) return runJog(ctx, Number(e.target.closest("[data-jog]").dataset.jog));
     if (e.target.closest("[data-rest]")) return restSheet(ctx, { title: "Rest", seconds: 90, foot: html`<button class="btn primary" data-close>Done</button>` });
   });
 }
@@ -125,21 +158,6 @@ function postToday(ctx) {
     for (const m of fresh) ctx.store.put(m);
     if (fresh.length) ctx.syncNow();
   } catch (err) { errorToast(err, "The trainer couldn't post today's missions"); }
-}
-
-async function refreshHealth(ctx, draw) {
-  try {
-    const h = await healthToday();
-    todayHealth = h;
-    draw();
-    if (h?.granted && h.steps > 0 && dueStepsWrite(lastStepsWrite, Date.now())) {
-      lastStepsWrite = Date.now();
-      try { await ctx.saveSteps(ctx.today(), h.steps); } catch { lastStepsWrite = 0; }
-    }
-  } catch {
-    todayHealth = null;
-    draw();
-  }
 }
 
 function testPanel(e, profile) {
@@ -281,30 +299,6 @@ async function runMission(ctx, q) {
     const rec = logSet(ctx, q, res.reps);
     if (rec.status === "done") { toast(q.kind === "max" ? `${res.reps} — noted. The trainer sets your next sets from this.` : `${res.reps}/${q.proof.count}. Stamped: +${rec.xp} XP.`, { timeout: 5000 }); celebrate(); }
     else toast(`${res.reps}/${q.proof.count}. Logged — it still counts as training. The trainer will hold you here.`, { timeout: 6000 });
-    await announce(before, ctx.derived());
-    ctx.syncNow();
-  } catch (err) { errorToast(err); }
-}
-
-/** Jog targets offered in Train; under 5000 steps is an easy quest. */
-const JOGS = [2000, 3000, 5000];
-
-// A jog you start yourself: a quest from your own life (not a trainer set), tracked by GPS
-// while the page is open, or steps from your own counter (paid as your word).
-async function runJog(ctx, steps) {
-  const now = ctx.now();
-  const q = { id: `jog-${now.replace(/[^0-9]/g, "").slice(0, 14)}`, title: `Jog ${steps.toLocaleString()} steps`, status: "accepted", origin: "self", giver: "self", author: "self",
-    taskIds: [], difficulty: steps < 5000 ? "easy" : "normal", attributes: { vit: 1, agi: 0.5 }, skills: { running: 1 }, proof: { type: "jog", steps }, posted: now, accepted: now };
-  try {
-    const plugin = health();
-    const res = await trackJog(ctx.settings(), { steps, health: plugin ? { plugin, start: now } : null });
-    if (!res) return;
-    if (res.steps < steps) return toast(`${res.steps.toLocaleString()} steps. Short of ${steps.toLocaleString()}, so nothing was logged this time.`, { timeout: 6000 });
-    const before = ctx.derived();
-    const rec = complete(q, { proofType: res.manual ? "honor" : "jog", evidence: res.manual ? { steps: res.steps, manual: true } : { meters: res.meters, steps: res.steps, minutes: res.minutes, tracked: true }, at: ctx.now() });
-    ctx.store.put(rec);
-    toast(`${res.steps.toLocaleString()} steps. Stamped: +${rec.xp} XP.`, { timeout: 5000 });
-    celebrate();
     await announce(before, ctx.derived());
     ctx.syncNow();
   } catch (err) { errorToast(err); }

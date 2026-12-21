@@ -8,9 +8,11 @@ import { $, $$, html, toast } from "./ui/dom.js";
 import { checkUpdate, installUpdate } from "./data/shell.js";
 import { joyHello, joyHere, joyDesk, refreshDesk } from "./data/joybridge.js";
 import { deskWanted, deskMode } from "./core/joydesk.js";
+import { swipeTarget } from "./core/tab-swipe.js";
 
 const VIEWS = {
   board: () => import("./views/board.js"),
+  reception: () => import("./views/reception.js"),
   train: () => import("./views/train.js"),
   stats: () => import("./views/stats.js"),
   broker: () => import("./views/broker.js"),
@@ -55,7 +57,12 @@ async function boot() {
     const mine = ++seq;
     for (const fn of cleanup) try { fn(); } catch {}
     cleanup = [];
-    for (const a of $$("[data-tab]")) a.classList.toggle("active", a.dataset.tab === r.name);
+    for (const a of $$("[data-tab]")) {
+      const current = a.dataset.tab === r.name;
+      a.classList.toggle("active", current);
+      if (current) a.setAttribute("aria-current", "page");
+      else a.removeAttribute("aria-current");
+    }
     const ui = {
       onStore(fn) { cleanup.push(ctx.store.on(fn)); },
       cleanup(fn) { cleanup.push(fn); },
@@ -110,22 +117,27 @@ async function boot() {
 // sliders and anything that scrolls sideways, and gestures that are mostly vertical.
 let swipeIn = "";
 function swipeTabs() {
-  let x0 = null, y0 = 0, t0 = 0;
-  const order = () => $("[data-tab]").map((a) => a.dataset.tab);
+  let start = null;
   addEventListener("touchstart", (e) => {
     const t = e.touches[0], el = e.target;
-    x0 = e.touches.length === 1 && el.closest("#content") && !el.closest("input, textarea, select, canvas, .questmap, .leaflet-container, .sheet, [data-noswipe]") && !scrollsSideways(el) ? t.clientX : null;
-    y0 = t.clientY; t0 = Date.now();
+    start = e.touches.length === 1 && el.closest("#content") && !el.closest("input, textarea, select, canvas, .questmap, .leaflet-container, .sheet, [data-noswipe]") && !scrollsSideways(el)
+      ? { x: t.clientX, y: t.clientY, id: t.identifier, at: Date.now(), route: route().name }
+      : null;
   }, { passive: true });
+  addEventListener("touchcancel", () => { start = null; }, { passive: true });
   addEventListener("touchend", (e) => {
-    if (x0 == null || document.querySelector("dialog[open]")) return (x0 = null);
-    const t = e.changedTouches[0], dx = t.clientX - x0, dy = t.clientY - y0;
-    x0 = null;
-    if (Math.abs(dx) < 70 || Math.abs(dx) < 2 * Math.abs(dy) || Date.now() - t0 > 600) return;
-    const tabs = order(), i = tabs.indexOf(route().name), j = i + (dx < 0 ? 1 : -1);
-    if (i < 0 || j < 0 || j >= tabs.length) return;
+    const first = start;
+    start = null;
+    if (!first || first.route !== route().name || document.querySelector("dialog[open]")) return;
+    const t = [...e.changedTouches].find((x) => x.identifier === first.id);
+    if (!t) return;
+    const dx = t.clientX - first.x;
+    const next = swipeTarget($$("[data-tab]").map((a) => a.dataset.tab), first.route, {
+      dx, dy: t.clientY - first.y, ms: Date.now() - first.at,
+    });
+    if (!next) return;
     swipeIn = dx < 0 ? "swipe-in-right" : "swipe-in-left";
-    location.hash = `#/${tabs[j]}`;
+    location.hash = "#/" + next;
   }, { passive: true });
 }
 const scrollsSideways = (el) => {

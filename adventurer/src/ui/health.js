@@ -30,23 +30,33 @@ export async function healthToday(now = new Date()) {
   start.setHours(0, 0, 0, 0);
   try {
     const d = await readDelta(plugin, start.toISOString(), now.toISOString());
-    return { available: true, granted: true, steps: d.steps, meters: d.meters };
+    return { available: true, granted: true, steps: d.steps, meters: d.meters, readAt: now.toISOString() };
   } catch {
-    return { available: true, granted: false, steps: 0, meters: null };
+    return { available: true, granted: true, error: true };
   }
 }
 
-/** The Train card. undefined/null (not read yet, or plain web) renders nothing. */
-export function healthCard(h) {
-  if (h == null) return "";
-  if (!h.available || !h.granted || (h.steps === 0 && h.meters == null)) {
-    return html`<section class="health-card">
-      <p class="muted small">Check OHealth is sharing steps with Health Connect</p>
-      <button class="btn small" data-hc-open>Open Health Connect</button>
+/** Daily totals and activity imports are separate. Web only shows the shared daily total. */
+export function healthCard(h, { native = !!h, reading = false, synced } = {}) {
+  if (!native) {
+    const steps = Number.isFinite(synced) ? synced.toLocaleString("en-AU") + " steps" : "No total synced yet";
+    return html`<section class="health-card"><h3>Today’s steps</h3>
+      <p>${steps} <span class="muted small">· last synced total</span></p>
+      <p class="muted small">This browser can’t read Health Connect. Open Train in the Android app to check today’s steps and import watch workouts.</p>
     </section>`;
   }
-  const km = h.meters == null ? "" : ` · ${(h.meters / 1000).toFixed(1)} km`;
-  return html`<section class="health-card"><div>Today: ${h.steps.toLocaleString("en-AU")} steps${km} · +${Math.floor(h.steps / STEPS_PER_VIT)} VIT</div></section>`;
+  const km = h?.meters == null ? "" : " · " + (h.meters / 1000).toFixed(1) + " km";
+  const readAt = h?.readAt ? new Date(h.readAt).toLocaleTimeString("en-AU", { hour: "numeric", minute: "2-digit", second: "2-digit" }) : "";
+  return html`<section class="health-card"><h3>Today’s steps</h3>
+    ${h?.available && h.granted && !h.error ? html`<p>${h.steps.toLocaleString("en-AU")} steps${km} · +${Math.floor(h.steps / STEPS_PER_VIT)} VIT</p>
+      <p class="small muted">Health Connect · read at ${readAt}. Your watch can have a newer total.</p>`
+      : h?.error ? html`<p role="status">Couldn’t read the latest step total. Try Refresh.</p>`
+      : h ? html`<p class="small muted">Allow step access for Adventurer and check that your watch app shares steps to Health Connect.</p>
+        <button type="button" class="btn small" data-hc-open>Open Health Connect</button>`
+      : html`<p role="status">Checking Health Connect…</p>`}
+    <p class="small muted">Runs and walks import automatically when Health Connect has a workout at least 10 minutes long with steps in it. The daily total is separate.</p>
+    <button type="button" class="btn small" data-refresh-health ${reading ? "disabled" : ""}>${reading ? "Reading steps…" : "Refresh steps and workouts"}</button>
+  </section>`;
 }
 
 export function openHealthSettings() {

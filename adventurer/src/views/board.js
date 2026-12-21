@@ -26,7 +26,7 @@ import { attributeGains, snapshot } from "../core/stats.js";
 import { welcomeBack, pickStats } from "../core/welcome.js";
 import { recommend, suggestionQuest, SUGGEST } from "../core/balance.js";
 import { uploadPhoto } from "../data/media.js";
-import { activeNotices } from "../core/notices.js";
+import { worldNoticesAndLog } from "../ui/another-world.js";
 
 const ORIGIN_TAG = { task: "From your tasks", inferred: "Inferred", request: "Your request", guild: "Guild master", local: "Nearby", self: "Self-posted", training: "Trainer", test: "Grade test" };
 const FILTERS = { open: "Open", requested: "Requests", closed: "Closed" };
@@ -105,7 +105,7 @@ export async function mount(el, ctx, route, ui) {
           <h2 class="cork-title">Quest Board</h2>
           ${posted.length ? html`<div class="notes">${posted.map(note)}</div>` : html`<p class="cork-empty">Nothing pinned. Scout nearby, file a request, or wait for the guild master's next pass.</p>`}
         </section>`}
-      ${anotherWorld(ctx)}`);
+      ${worldNoticesAndLog(ctx.store.notices?.doc, new Date(ctx.now()))}`);
     if (filter === "open") fillRift(el, ctx);
     placeJoyChat(el);
     mountJoyChat(el.querySelector("[data-joychat]"), ctx);
@@ -444,18 +444,4 @@ async function objectiveAction(ctx, q, id, { anyway = false } = {}) {
   return next;
 }
 
-/** Another World's notice board: newest first, expired hidden, read-only. */
-function anotherWorld(ctx) {
-  const doc = ctx.store.notices?.doc;
-  if (!doc) return "";
-  const list = activeNotices(doc, new Date(ctx.now()));
-  return html`<section class="another-world" aria-label="Another World">
-    <h2 class="panel-title">Another World</h2>
-    ${list.length ? html`<div class="notice-list">${list.map((n) => html`<article class="notice-card">
-      ${n.giver ? html`<div class="muted small">${n.giver}</div>` : ""}
-      <h3>${n.title}</h3>
-      ${n.text ? html`<p class="small">${n.text}</p>` : ""}
-      ${n.xp != null ? html`<p class="small muted">Costs ${n.xp} XP in-game</p>` : ""}
-    </article>`)}</div>` : html`<p class="muted small panel-empty">Nothing new from Another World.</p>`}
-  </section>`;
-}
+

@@ -20,6 +20,11 @@ const API = "https://api.github.com";
 
 const JOY_ASK = /^\d{8}-\d{6}-silica\.json$/;
 
+export function joyAskId(now) {
+  const p = (n) => String(n).padStart(2, "0");
+  return `${now.getFullYear()}${p(now.getMonth() + 1)}${p(now.getDate())}-${p(now.getHours())}${p(now.getMinutes())}${p(now.getSeconds())}-silica`;
+}
+
 export class GitHubError extends Error {
   constructor(message, status) { super(message); this.status = status; }
 }
@@ -183,7 +188,7 @@ export class QuestRemote {
 
   async newJoyAsk(text, now = new Date()) {
     const p = (n) => String(n).padStart(2, "0");
-    const id = `${now.getFullYear()}${p(now.getMonth() + 1)}${p(now.getDate())}-${p(now.getHours())}${p(now.getMinutes())}${p(now.getSeconds())}-silica`;
+    const id = joyAskId(now);
     const ask = { id, from: "silica", to: "joy", text: String(text).trim().slice(0, 2000), status: "open",
       created: `${now.getFullYear()}-${p(now.getMonth() + 1)}-${p(now.getDate())}T${p(now.getHours())}:${p(now.getMinutes())}` };
     await this.req(`/repos/${this.owner}/${this.repo}/contents/guild-log/asks/${id}.json`, {
