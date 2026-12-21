@@ -1,5 +1,5 @@
 {
- "version": "a363859a7d8f",
+ "version": "fe676f107404",
  "files": [
   "./",
   "fonts/caveat-700.woff2",
@@ -99,6 +99,8 @@
   "styles/app.css",
   "styles/card.css",
   "styles/hall.css",
-  "styles/train.css"
+  "styles/train.css",
+  "host.json",
+  "voices/index.json"
  ]
 }
