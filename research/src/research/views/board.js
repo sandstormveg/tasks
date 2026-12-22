@@ -29,7 +29,7 @@ import { cardFace, cardPage, addEntry, wireCardArt } from "../cards.js";
 import { stringsBlock, wireStringsBlock } from "../string-settings.js";
 import { saveImages, pickImages, imageOf, imagePinSize, imagesFrom } from "../images.js";
 import { formatted } from "../../ui/textformat.js";
-import { previewUrlOf } from "../../core/preview.js";
+import { previewUrlOf, isWebUrl } from "../../core/preview.js";
 import { SIZES, COLOURS, PIN_FONTS, PIN_ALIGNS, PIN_BASE_PX, PIN_MIN_PX, PIN_MAX_PX, PIN_PRESET_PX, pinTextPx, cleanPinStyle, migratePinMarkup } from "../../core/textformat.js";
 
 const MIN_Z = 0.08;
@@ -2098,8 +2098,29 @@ export async function mount(el, ctx, route, ui) {
   }
 
   // ---- wiring
-  // Paste a screenshot, or drop pictures onto the board, to pin them.
-  const onPaste = (e) => { if (e.target.closest?.("input, textarea, [contenteditable]")) return; const imgs = imagesFrom(e.clipboardData); if (imgs.length) { e.preventDefault(); addImagePins(imgs); } };
+  // Paste a screenshot, or drop pictures onto the board, to pin them. A pasted web address becomes
+  // a link card where the mouse is, or in the middle of the view if it isn't over the board.
+  // Only when the pasted text is nothing but addresses: words with a link in them aren't a link.
+  const pastedLinks = (text) => {
+    const parts = String(text || "").trim().split(/\s+/).filter(Boolean);
+    return parts.length <= 20 && parts.every((p) => /^https?:\/\//i.test(p) && isWebUrl(p)) ? [...new Set(parts)] : [];
+  };
+  let mouseAt = null;
+  vp.addEventListener("pointermove", (e) => { mouseAt = e.pointerType === "mouse" ? { x: e.clientX, y: e.clientY } : null; });
+  vp.addEventListener("pointerleave", () => { mouseAt = null; });
+  async function addLinkPins(urls) {
+    let at = mouseAt ? toWorld(mouseAt.x, mouseAt.y) : null;
+    let last = null;
+    for (const url of urls) { last = (await addPin({ kind: "link", url }, last ? { near: last } : { at })).id; at = null; }
+    toast(urls.length === 1 ? "Link pinned" : `${urls.length} links pinned`);
+  }
+  const onPaste = (e) => {
+    if (e.target.closest?.("input, textarea, [contenteditable]") || document.querySelector("dialog[open]")) return;
+    const imgs = imagesFrom(e.clipboardData);
+    if (imgs.length) { e.preventDefault(); addImagePins(imgs); return; }
+    const urls = pastedLinks(e.clipboardData?.getData("text/plain"));
+    if (urls.length) { e.preventDefault(); addLinkPins(urls); }
+  };
   document.addEventListener("paste", onPaste);
   ui.cleanup(() => document.removeEventListener("paste", onPaste));
   // The right button draws frames here, so the browser's own menu stays away (except in a text field).
