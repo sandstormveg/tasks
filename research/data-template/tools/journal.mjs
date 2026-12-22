@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Living Journal steward tool — bundled from sandstormveg/Journal_system (tools/journal.mjs). inputs:a205a784af15685b
+// Living Journal steward tool — bundled from sandstormveg/Journal_system (tools/journal.mjs). inputs:df48247d893595d7
 // Do not edit here; rebuild with `npm run bundle-cli` in the app repository.
 
 // tools/journal.mjs
@@ -1357,6 +1357,7 @@ var MIME_EXT = {
   "image/webp": "webp",
   "image/gif": "gif",
   "image/heic": "heic",
+  "image/svg+xml": "svg",
   "audio/webm": "webm",
   "audio/mp4": "m4a",
   "audio/mpeg": "mp3",

@@ -114,7 +114,7 @@ export function mediaPath(day, id, ext, { thumb = false, sealed = false } = {}) 
 }
 
 export const MIME_EXT = {
-  "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "image/gif": "gif", "image/heic": "heic",
+  "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "image/gif": "gif", "image/heic": "heic", "image/svg+xml": "svg",
   "audio/webm": "webm", "audio/mp4": "m4a", "audio/mpeg": "mp3", "audio/ogg": "ogg", "audio/wav": "wav", "audio/aac": "aac",
   "application/pdf": "pdf", "text/plain": "txt", "text/markdown": "md",
 };

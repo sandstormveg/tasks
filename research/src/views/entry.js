@@ -344,6 +344,8 @@ export async function mount(el, ctx, route, ui) {
       }
       if (act === "open-file") {
         ev.preventDefault();
+        // An SVG is shown only as a picture (in an <img>, where its scripts can't run), never opened as a page.
+        if (/\.svg$/i.test(btn.dataset.path || "")) return toast("SVG files show as pictures only.");
         const url = await ctx.media.url(btn.dataset.path);
         if (url) window.open(url, "_blank", "noopener"); else toast("That file isn't on this device yet.");
         return;
