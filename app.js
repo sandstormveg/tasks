@@ -136,8 +136,8 @@ async function loadPublicData() {
   if (getToken()) {
     try {
       const [t, h, c] = await Promise.all([
-        ghGetFile(PUBLIC_REPO, "data/tasks.json"),
-        ghGetFile(PUBLIC_REPO, "data/history.json"),
+        readFresh("public", "tasks"),
+        readFresh("public", "history"),
         ghGetFile(PUBLIC_REPO, "data/categories.json").catch(() => ({ content: '{"categories":{}}' })),
       ]);
       return {
@@ -165,19 +165,28 @@ async function loadPublicData() {
 
 // `quiet` is for background refreshes (coming back to the page, reconnecting): it only
 // re-renders when something actually changed, and never under a half-typed note.
-async function loadData({ quiet = false } = {}) {
+async function loadData({ quiet = false, tries = 0 } = {}) {
+  // Opening the page: draw this device's saved copy straight away, then swap in what GitHub
+  // says. Private tasks in that copy are only for someone who still has a token here.
+  if (!state.dataLoaded && restoreSnapshot()) {
+    if (!getToken()) {
+      state.tasks = state.tasks.filter((t) => t._repo !== "private");
+      state.history = state.history.filter((h) => h._repo !== "private");
+    }
+    state.dataLoaded = true;
+    applyOutbox();
+    renderAfterLoad();
+    openLinkedTask();
+    quiet = true;
+  }
+  const writesBefore = writes;
+  const privateRead = getToken()
+    ? Promise.all([readFresh("private", "tasks"), readFresh("private", "history")]).then((files) => ({ files }), (err) => ({ err }))
+    : null;
   const pub = await loadPublicData();
   if (pub.failed) {
     markOffline();
-    // Whatever is already on screen is at least as fresh as the saved copy, so the copy
-    // is only for opening the page with no connection.
-    if (!state.dataLoaded && restoreSnapshot()) {
-      state.dataLoaded = true;
-      applyOutbox();
-      renderAfterLoad();
-    } else {
-      renderSyncStatus();
-    }
+    renderSyncStatus();
     return;
   }
   let tasks = pub.tasks.map((t) => ({ ...t, _repo: "public" }));
@@ -191,10 +200,9 @@ async function loadData({ quiet = false } = {}) {
   if (getToken()) {
     const questIndex = questFlareOn() ? ghGetFile(PRIVATE_REPO, "quests/index.json").catch(() => null) : null;
     try {
-      const [privT, privH] = await Promise.all([
-        ghGetFile(PRIVATE_REPO, "data/tasks.json"),
-        ghGetFile(PRIVATE_REPO, "data/history.json"),
-      ]);
+      const { files, err } = privateRead ? await privateRead : { err: new Error("the token was only just added") };
+      if (err) throw err;
+      const [privT, privH] = files;
       tasks = tasks.concat((JSON.parse(privT.content).tasks || []).map((t) => ({ ...t, _repo: "private" })));
       history = history.concat((JSON.parse(privH.content).entries || []).map((e) => ({ ...e, _repo: "private" })));
       privateLoaded = true;
@@ -213,16 +221,29 @@ async function loadData({ quiet = false } = {}) {
     }
   }
 
+  // A change saved while these were on their way: some of them may be from before it, and
+  // using them would bring back a task you just ticked. Read again.
+  if (writes !== writesBefore) {
+    if (tries < 3) return loadData({ quiet, tries: tries + 1 });
+    setTimeout(() => loadData({ quiet: true }), 5000);
+    return;
+  }
+
   // Reading Pages without a token never goes through ghFetch, so a load that worked is
   // what says we're back online. This load is the resync, so don't start another.
   markOnline({ resync: false });
   const before = viewFingerprint();
+  const { tasks: shownTasks, history: shownHistory } = state;
   Object.assign(state, { tasks, history, categories, questFlare, publicLoaded, privateLoaded, shas, dataLoaded: true, savedAt: null });
   if (!getToken() || (publicLoaded && privateLoaded)) saveSnapshot();
   applyOutbox();
   if (!quiet || viewFingerprint() !== before) renderWhenSafe(quiet);
-  else renderSyncStatus();
-  if (getOutbox().length && !state.syncError) flushOutbox().then((ok) => ok && loadData({ quiet: true }));
+  else {
+    // Nothing new: keep the very objects the cards on screen are holding.
+    Object.assign(state, { tasks: shownTasks, history: shownHistory });
+    renderSyncStatus();
+  }
+  if (!state.syncError) scheduleFlush(0);
   openLinkedTask();
 }
 
@@ -289,21 +310,24 @@ function renderWhenSafe(quiet) {
 // marks us offline, any that gets an answer marks us online again, and while offline a cheap
 // probe retries with backoff and whenever the page comes back into view.
 //
-// Reading offline: every complete online load (and every save after it) leaves a copy in
-// localStorage (this device only, never synced anywhere), and opening the page with no
-// connection falls back to it. That copy can be days old, so whole-list writes (reordering,
-// category renames, moving a task between public and private) are refused until a fresh load:
-// rebuilding a list from it could overwrite newer work.
+// Reading: every complete online load (and every save after it) leaves a copy in
+// localStorage (this device only, never synced anywhere). Opening the page draws that copy at
+// once, then refreshes it from GitHub; with no connection the copy is all there is. It can be
+// days old, so whole-list writes (category renames) are refused until a fresh load: rebuilding
+// a list from it could overwrite newer work.
 //
-// Writing offline: changes to one task (add, complete, rename, notes, assist, category,
-// subtask, delete) are ops in an outbox. An op is replayed later against a freshly fetched
-// file, by task/note id, never by rebuilding a whole list, so it can't clobber anything that
-// changed elsewhere meanwhile, and replaying one twice is harmless. Online, the very same ops
-// run straight away, so there is one save path whether or not there's signal.
+// Writing: every change to a task or history entry is an op in an outbox, kept on this device.
+// It shows on screen straight away and reaches GitHub about a second later, in the background,
+// so nothing on the page waits for GitHub. Changes made close together go in one read and one
+// write. An op is applied to a freshly fetched file, by task/note id, never by rebuilding a
+// whole list, so it can't clobber anything that changed elsewhere meanwhile, and applying one
+// twice is harmless. Offline, the very same ops simply wait longer: one save path either way.
 const snapshotKey = "tasks_offline_snapshot";
 // The name predates ops other than adding a task; adds queued back then ({ visibility, task })
 // still read fine.
 const outboxKey = "tasks_pending_adds";
+const SAVE_PAUSE = 700; // a short pause, so a few quick ticks are saved together
+const SAVE_LATEST = 3000; // but never held back longer than this
 
 function saveSnapshot() {
   // While ops are waiting, state includes their local effects; the copy should stay the last
@@ -356,7 +380,14 @@ function setOutbox(list) {
     localStorage.setItem(outboxKey, JSON.stringify(list));
     return true;
   } catch {
-    return false;
+    // Storage is full. The saved copy is only a convenience; an unsaved change isn't.
+    try {
+      localStorage.removeItem(snapshotKey);
+      localStorage.setItem(outboxKey, JSON.stringify(list));
+      return true;
+    } catch {
+      return false;
+    }
   }
 }
 
@@ -377,40 +408,94 @@ function withFields(t, fields) {
 }
 
 // Notes merge by id: ours replace theirs, deleted ids go, and notes added elsewhere stay.
-// Also drops the legacy scratchpad fields (see saveNoteItems).
-function withNotes(t, upserts, deletes) {
-  const { scratchpad, scratchpadUpdated, ...rest } = t;
+// `before` puts a note back where it was (undoing a delete).
+function mergeNotes(list, upserts, deletes, before) {
   const ours = new Map(upserts.map((n) => [n.id, n]));
-  const kept = noteItems(t).filter((n) => !deletes.includes(n.id)).map((n) => ours.get(n.id) || n);
-  const added = upserts.filter((n) => !kept.some((k) => k.id === n.id));
-  return { ...rest, noteItems: [...kept, ...added] };
+  const kept = list.filter((n) => !deletes.includes(n.id)).map((n) => ours.get(n.id) || n);
+  return insertBefore(kept, upserts.filter((n) => !kept.some((k) => k.id === n.id)), before);
 }
 
-// Applies an op to the in-memory lists, so the UI shows it before (or without) GitHub.
-// Idempotent: re-applying all waiting ops after every load or save is how they stay visible.
-function applyOpLocally(op) {
-  const v = op.visibility;
-  const isIt = (t) => t._repo === v && t.id === op.taskId;
+function insertBefore(list, items, beforeId) {
+  const at = beforeId ? list.findIndex((x) => x.id === beforeId) : -1;
+  return at < 0 ? [...list, ...items] : [...list.slice(0, at), ...items, ...list.slice(at)];
+}
+
+// Also drops the legacy scratchpad fields (see saveNoteItems).
+function withNotes(t, op) {
+  const { scratchpad, scratchpadUpdated, ...rest } = t;
+  return { ...rest, noteItems: mergeNotes(noteItems(t), op.upserts, op.deletes, op.before) };
+}
+
+const HISTORY_OPS = new Set(["complete", "historyNote", "historyFields", "historyAdd", "historyDelete"]);
+const TASK_OPS = new Set(["add", "complete", "fields", "notes", "claudeNotes", "move", "delete"]);
+
+// Applies one op to a repo's lists, whether those are what's on screen or a file just read from
+// GitHub. Applying the same op twice changes nothing more. `gone`: the task or entry it's about
+// no longer exists (completed or deleted elsewhere), so there was nothing to apply it to.
+function applyOp(op, { tasks, history }) {
+  const onTask = (change) => ({ history, tasks: tasks.map((t) => (t.id === op.taskId ? change(t) : t)), gone: !tasks.some((t) => t.id === op.taskId) });
+  const onEntry = (fields) => ({ tasks, history: history.map((h) => (h.id === op.entryId ? { ...h, ...fields } : h)), gone: !history.some((h) => h.id === op.entryId) });
   switch (op.kind) {
-    case "add":
-      if (!state.tasks.some((t) => t._repo === v && t.id === op.task.id)) state.tasks.push({ ...op.task, _repo: v });
-      break;
+    case "add": {
+      const there = tasks.some((t) => t.id === op.task.id);
+      if (there && !op.replace) return { tasks, history };
+      if (there) return { history, tasks: tasks.map((t) => (t.id === op.task.id ? op.task : t)) };
+      return { history, tasks: insertBefore(tasks, [op.task], op.before) };
+    }
     case "complete":
-      state.tasks = state.tasks.filter((t) => !isIt(t));
-      if (!state.history.some((h) => h._repo === v && h.id === op.entry.id)) state.history.push({ ...op.entry, _repo: v });
-      break;
+      return {
+        tasks: tasks.filter((t) => t.id !== op.taskId),
+        history: history.some((h) => h.id === op.entry.id) ? history : [...history, op.entry],
+      };
     case "fields":
-      state.tasks = state.tasks.map((t) => (isIt(t) ? withFields(t, op.fields) : t));
-      break;
+      return onTask((t) => withFields(t, op.fields));
     case "notes":
-      state.tasks = state.tasks.map((t) => (isIt(t) ? withNotes(t, op.upserts, op.deletes) : t));
-      break;
+      return onTask((t) => withNotes(t, op));
+    case "claudeNotes":
+      return onTask((t) => ({ ...t, claudeNotes: mergeNotes(claudeNoteItems(t), op.upserts, op.deletes, op.before) }));
+    case "move": {
+      const task = tasks.find((t) => t.id === op.taskId);
+      if (!task || !tasks.some((t) => t.id === op.before)) return { tasks, history };
+      return { history, tasks: insertBefore(tasks.filter((t) => t !== task), [task], op.before) };
+    }
     case "delete":
-      state.tasks = state.tasks.filter((t) => !isIt(t));
-      break;
+      return { history, tasks: tasks.filter((t) => t.id !== op.taskId) };
     case "historyNote":
-      state.history = state.history.map((h) => (h._repo === v && h.id === op.entryId ? { ...h, note: op.note } : h));
-      break;
+      return onEntry({ note: op.note });
+    case "historyFields":
+      return onEntry(op.fields);
+    case "historyAdd":
+      return { tasks, history: history.some((h) => h.id === op.entry.id) ? history : [...history, op.entry] };
+    case "historyDelete":
+      return { tasks, history: history.filter((h) => h.id !== op.entryId) };
+    default:
+      throw new Error(`Unknown change type "${op.kind}"`);
+  }
+}
+
+// The two repos' lists sit in one on screen, public first. Anything an op leaves alone stays
+// the same object, since cards on screen hold on to theirs.
+function putRepoList(which, visibility, list) {
+  const others = state[which].filter((x) => x._repo !== visibility);
+  state[which] = visibility === "public" ? [...list, ...others] : [...others, ...list];
+}
+
+function applyOpLocally(op) {
+  const shown = new Map();
+  const mine = (which) => state[which].filter((x) => x._repo === op.visibility).map((x) => {
+    const raw = stripRepo(x);
+    shown.set(raw, x);
+    return raw;
+  });
+  const before = { tasks: mine("tasks"), history: mine("history") };
+  let after;
+  try {
+    after = applyOp(op, before);
+  } catch {
+    return; // from a newer version of this page; the save reports it
+  }
+  for (const which of ["tasks", "history"]) {
+    if (after[which] !== before[which]) putRepoList(which, op.visibility, after[which].map((x) => shown.get(x) || { ...x, _repo: op.visibility }));
   }
 }
 
@@ -418,40 +503,93 @@ function applyOutbox() {
   getOutbox().forEach(applyOpLocally);
 }
 
-// Keys of tasks with a change still waiting, so their cards can say so.
+// Keys of tasks with a change stuck waiting, so their cards can say so. A save that's simply
+// on its way isn't worth a badge.
 function waitingTaskKeys() {
+  if (!state.offline && !state.syncError) return new Set();
   return new Set(getOutbox().map((op) => `${op.visibility}::${op.kind === "add" ? op.task.id : op.taskId}`));
 }
 
-// Runs one op against freshly fetched files. Returns false when its task no longer exists
-// (completed or deleted elsewhere), so there was nothing to apply it to.
-async function runOp(op) {
-  const repo = repoFor(op.visibility);
-  const has = (list, id) => list.some((t) => t.id === id);
-  switch (op.kind) {
-    case "add":
-      syncRepoTasks(op.visibility, [...(await saveTasksAppend(repo, op.task, op.label)), op.task]);
-      return true;
-    case "complete":
-      // History first, then removal, same as completing online always has.
-      await saveHistoryAppend(repo, op.entry, `Log history: ${op.entry.title}`);
-      await saveTaskMutation(repo, op.taskId, () => null, op.label);
-      return true;
-    case "fields":
-      return has(await saveTaskMutation(repo, op.taskId, (t) => withFields(t, op.fields), op.label), op.taskId);
-    case "notes":
-      return has(await saveTaskMutation(repo, op.taskId, (t) => withNotes(t, op.upserts, op.deletes), op.label), op.taskId);
-    case "delete":
-      await saveTaskMutation(repo, op.taskId, () => null, op.label);
-      return true;
-    case "historyNote":
-      return has(await saveHistoryMutation(repo, op.entryId, (h) => ({ ...h, note: op.note }), op.label), op.entryId);
-    default:
-      throw new Error(`Unknown change type "${op.kind}"`);
+// Reads one of a repo's two lists. GitHub can answer with the version from just before our own
+// last save for a moment, which would undo it on screen, so one of those is read again.
+const replacedShas = { "public/tasks": new Set(), "public/history": new Set(), "private/tasks": new Set(), "private/history": new Set() };
+let writes = 0; // counts saves, so a load can tell one happened while it was reading
+
+async function readFresh(visibility, file) {
+  const old = replacedShas[`${visibility}/${file}`];
+  for (let i = 1; ; i++) {
+    const current = await ghGetFile(repoFor(visibility), `data/${file}.json`);
+    if (!old.has(current.sha)) return current;
+    if (i === 4) {
+      old.delete(current.sha); // someone really did put it back the way it was
+      return current;
+    }
+    await pause(400 * i);
   }
 }
 
+async function writeList(visibility, file, list, sha, message) {
+  const content = file === "tasks" ? { tasks: list } : { entries: list };
+  const newSha = await ghPutFile(repoFor(visibility), `data/${file}.json`, content, sha, message);
+  const old = replacedShas[`${visibility}/${file}`];
+  old.add(sha);
+  old.delete(newSha);
+  writes++;
+  return newSha;
+}
+
+// Saves a batch of waiting ops for one repo: read each file once, apply them all, write each
+// file once. History goes first, so a completion that fails halfway leaves the task on the list
+// to try again rather than gone with no record. Returns the ops that had nothing to apply to,
+// and whether the screen now differs from what was showing (someone else's changes came along).
+async function saveBatch(ops) {
+  const visibility = ops[0].visibility;
+  const read = async (file, wanted) => {
+    if (!wanted) return null;
+    const { sha, content } = await readFresh(visibility, file);
+    const data = JSON.parse(content);
+    return { sha, list: file === "tasks" ? data.tasks : data.entries };
+  };
+  const files = {};
+  [files.history, files.tasks] = await Promise.all([
+    read("history", ops.some((o) => HISTORY_OPS.has(o.kind))),
+    read("tasks", ops.some((o) => TASK_OPS.has(o.kind))),
+  ]);
+  let lists = { tasks: files.tasks?.list || [], history: files.history?.list || [] };
+  const gone = [];
+  for (const op of ops) {
+    const next = applyOp(op, lists);
+    if (next.gone) gone.push(op);
+    lists = { tasks: next.tasks, history: next.history };
+  }
+  for (const file of ["history", "tasks"]) {
+    if (!files[file] || JSON.stringify(lists[file]) === JSON.stringify(files[file].list)) continue;
+    const labels = ops.filter((o) => (file === "tasks" ? TASK_OPS : HISTORY_OPS).has(o.kind))
+      .map((o) => (file === "history" && o.kind === "complete" ? `Log history: ${o.entry.title}` : o.label));
+    const message = labels.length === 1 ? labels[0] : `${labels.length} changes: ${labels.join("; ")}`.slice(0, 200);
+    files[file].sha = await writeList(visibility, file, lists[file], files[file].sha, message);
+  }
+
+  // From here nothing waits, so the outbox, the screen and the saved copy change together.
+  // Ops still waiting are laid back on top of what GitHub has.
+  const shown = { tasks: state.tasks, history: state.history };
+  const before = viewFingerprint();
+  const saved = new Set(ops.map((o) => o.id));
+  setOutbox(getOutbox().filter((o) => !saved.has(o.id)));
+  for (const file of ["history", "tasks"]) {
+    if (!files[file]) continue;
+    state.shas[visibility][file] = files[file].sha;
+    putRepoList(file, visibility, lists[file].map((x) => ({ ...x, _repo: visibility })));
+  }
+  applyOutbox();
+  saveSnapshotAfterWrite();
+  const changed = viewFingerprint() !== before;
+  if (!changed) Object.assign(state, shown);
+  return { gone, changed };
+}
+
 function reportGone(op) {
+  if (["notes", "claudeNotes"].includes(op.kind) && !op.upserts.length) return; // removing a note that's already gone
   const lost = op.kind === "notes" ? op.upserts.map((n) => n.text).filter(Boolean).join(" / ") : op.kind === "historyNote" ? op.note : "";
   showToast({
     message: `"${op.label}" wasn't applied: that task was completed or deleted elsewhere.${lost ? ` Your text: ${lost}` : ""}`,
@@ -459,71 +597,105 @@ function reportGone(op) {
   });
 }
 
-// The one way a one-task change is saved: straight away if GitHub is reachable, otherwise
-// into the outbox. Resolves to "saved", "queued", or "gone" (the task no longer exists).
-// Anything already waiting goes first, so a note on a task added offline can't run before
-// the task itself exists.
-// Saves run one at a time: ticking tasks off quickly used to start several writes to
-// tasks.json at once, and every one after the first failed with a 409 conflict.
-let saveChain = Promise.resolve();
-function saveOrQueue(op) {
-  const run = saveChain.then(() => saveOrQueueNow(op));
-  saveChain = run.catch(() => {});
-  return run;
+// The one way a change is saved: kept on this device and shown at once, then sent to GitHub in
+// the background. Resolves to "saved" (on its way) or "queued" (offline, so it waits). Takes one
+// op, or several that belong together.
+async function saveOrQueue(ops) {
+  const list = [ops].flat();
+  if (!getToken()) throw new Error("add a GitHub token in Settings (⚙) first.");
+  if (!setOutbox([...getOutbox(), ...list])) throw new Error("This device's storage is full, so the change couldn't be kept.");
+  list.forEach(applyOpLocally);
+  scheduleFlush();
+  renderSyncStatus();
+  return state.offline ? "queued" : "saved";
 }
 
-async function saveOrQueueNow(op) {
-  if (!state.offline && !getOutbox().length) {
-    try {
-      let ok;
-      try {
-        ok = await runOp(op);
-      } catch (err) {
-        // 409: GitHub hadn't caught up with the last write yet, or another device wrote. Re-read and retry once.
-        if (err.status !== 409) throw err;
-        await new Promise((r) => setTimeout(r, 400));
-        ok = await runOp(op);
-      }
-      if (!ok) reportGone(op);
-      return ok ? "saved" : "gone";
-    } catch (err) {
-      if (!err.offline) throw err;
-    }
+// Takes back an op that's still in its undo window, or, if it has already gone to GitHub, sends
+// `opposite` to put things back.
+function undoOp(op, opposite) {
+  const waiting = getOutbox();
+  if (!inFlight.has(op.id) && waiting.some((o) => o.id === op.id)) {
+    setOutbox(waiting.filter((o) => o.id !== op.id));
+    applyOpLocally(opposite);
+    renderSyncStatus();
+  } else {
+    saveOrQueue(opposite).catch((err) => showToast({ message: `Couldn't undo: ${err.message}`, duration: 9000 }));
   }
-  if (!setOutbox([...getOutbox(), op])) throw new Error("This device's storage is full, so the change couldn't be kept for later.");
-  applyOpLocally(op);
-  renderSyncStatus();
-  if (!state.offline) flushOutbox();
-  return "queued";
 }
+
+const isHeld = (op) => op.hold > Date.now(); // still inside its undo window
+
+let flushTimer = null;
+function scheduleFlush(wait = SAVE_PAUSE) {
+  clearTimeout(flushTimer);
+  const ops = getOutbox();
+  if (state.offline || !ops.length) return;
+  const ready = ops.filter((o) => !isHeld(o));
+  const ms = ready.length
+    ? Math.min(wait, Math.max(0, ready[0].queuedAt + SAVE_LATEST - Date.now()))
+    : Math.min(...ops.map((o) => o.hold)) - Date.now() + 50;
+  flushTimer = setTimeout(flushOutbox, ms);
+}
+
+// One saver at a time, across every open tab of this site: they share the outbox.
+const exclusive = async (fn) => (navigator.locks ? navigator.locks.request("tasks-save", fn) : fn());
 
 let flushing = null;
 function flushOutbox() {
-  if (!flushing) flushing = runOutbox().finally(() => { flushing = null; });
+  if (!flushing) flushing = exclusive(runOutbox).finally(() => { flushing = null; });
   return flushing;
 }
 
-// Replays waiting ops in order, stopping at the first one that fails, since later ones may
-// depend on it. A lost connection just pauses; any other error is shown and keeps the op
-// for a retry or discard from the status bar.
+// The next ops that can go in one save: all for the same repo, in order. `after` names an op
+// (in the other repo) that must be saved first, and nothing behind it may jump the queue.
+function nextBatch() {
+  const ops = getOutbox();
+  const waiting = new Set(ops.map((o) => o.id));
+  const ready = ops.filter((o) => !isHeld(o));
+  const batch = [];
+  for (const op of ready) {
+    if (op.visibility !== ready[0].visibility) continue;
+    if (op.after && waiting.has(op.after)) break;
+    batch.push(op);
+  }
+  return batch;
+}
+
+const RETRY_PAUSES = [400, 1500, 4000];
+const inFlight = new Set();
+
+async function saveWithRetries(batch) {
+  for (let i = 0; ; i++) {
+    try {
+      return await saveBatch(batch);
+    } catch (err) {
+      // 409: someone else wrote between our read and write, or GitHub is a moment behind.
+      // 5xx: GitHub hiccup. Reading again and re-applying is safe for both.
+      if (err.offline || i >= RETRY_PAUSES.length || !(err.status === 409 || err.status >= 500)) throw err;
+      await pause(RETRY_PAUSES[i]);
+    }
+  }
+}
+
+// Saves what's waiting, stopping at the first batch that fails, since later ones may depend on
+// it. A lost connection just pauses; any other error is shown and keeps the ops for a retry or
+// discard from the status bar.
 async function runOutbox() {
-  if (!getToken() || !getOutbox().length) return true;
+  if (!getToken()) return true;
+  let batch = nextBatch();
+  if (!batch.length) return true;
   state.syncing = true;
   state.syncError = null;
   renderSyncStatus();
-  let synced = 0;
+  let changed = false;
+  let ok = false;
   try {
-    let op;
-    while ((op = getOutbox()[0])) {
-      let ok;
+    for (; batch.length; batch = nextBatch()) {
+      batch.forEach((op) => inFlight.add(op.id));
       try {
-        try {
-          ok = await runOp(op);
-        } catch (err) {
-          // 409: someone else wrote between our read and write. Re-reading once is enough.
-          if (err.status !== 409) throw err;
-          ok = await runOp(op);
-        }
+        const result = await saveWithRetries(batch);
+        result.gone.forEach(reportGone);
+        changed = changed || result.changed;
       } catch (err) {
         if (!err.offline) {
           // 401: GitHub no longer accepts the token (fine-grained tokens expire). Nothing is
@@ -532,27 +704,30 @@ async function runOutbox() {
           state.syncError = state.tokenRejected
             ? "GitHub didn't accept your token (it may have expired). Your changes are safe on this device; paste a new token in ⚙ and they'll sync."
             : err.message;
-          setOutbox(getOutbox().map((o) => (o.id === op.id ? { ...o, error: err.message } : o)));
+          const failed = new Set(batch.map((o) => o.id));
+          setOutbox(getOutbox().map((o) => (failed.has(o.id) ? { ...o, error: err.message } : o)));
         }
         return false;
+      } finally {
+        batch.forEach((op) => inFlight.delete(op.id));
       }
-      if (!ok) reportGone(op);
-      setOutbox(getOutbox().filter((o) => o.id !== op.id));
-      synced++;
     }
     state.justSynced = Date.now();
+    ok = true;
     return true;
   } finally {
     state.syncing = false;
-    if (synced) {
-      renderActive();
-      renderTree();
-      renderAssistList();
-      renderAssistDetail();
-      renderAssistTabCount();
-    }
+    if (changed) renderWhenSafe(true);
     renderSyncStatus();
+    if (ok) scheduleFlush(); // anything whose undo window is still open
   }
+}
+
+// Before a write that rebuilds whole lists, everything waiting has to be on GitHub already.
+// Only called inside exclusive().
+async function settleOutbox() {
+  setOutbox(getOutbox().map(({ hold, ...op }) => op));
+  if (!(await runOutbox()) || getOutbox().length) throw new Error("your last changes haven't reached GitHub yet. Try again in a moment.");
 }
 
 // Back to the last state GitHub confirmed plus whatever is still waiting: after discarding an
@@ -564,7 +739,8 @@ function rebuildView() {
 }
 
 function discardOp(id) {
-  setOutbox(getOutbox().filter((o) => o.id !== id));
+  // Anything that was only to happen after it goes too: half of a move would delete the task.
+  setOutbox(getOutbox().filter((o) => o.id !== id && o.after !== id));
   state.syncError = null;
   rebuildView();
 }
@@ -668,23 +844,32 @@ let hiddenAt = 0;
 document.addEventListener("visibilitychange", () => {
   if (document.hidden) {
     hiddenAt = Date.now();
+    if (!state.offline && !state.syncError) flushOutbox(); // about to be closed, maybe: don't wait out the pause
     return;
   }
   if (state.offline) probe();
   else if (state.dataLoaded && Date.now() - hiddenAt > 60000) loadData({ quiet: true });
+  else if (!state.syncError) scheduleFlush();
 });
 
 // ---------- sync status ----------
 // One line under the tab bar saying what's happening to your changes. It slides open for
-// anything worth knowing (offline, syncing, a problem, newer data held back) and closes once
-// everything is saved. The HUD's channel readout and the task cards say the same thing.
+// anything worth knowing (offline, a slow sync, a problem, newer data held back) and closes once
+// everything is saved. An ordinary save takes a second or two and says nothing. The HUD's channel readout and the task cards say the same thing.
 let syncedHideTimer = null;
 let lastSyncKind = "";
 
+const SLOW_SYNC = 9000;
+let slowSyncTimer = null;
 function renderSyncStatus() {
   const bar = document.getElementById("sync-bar");
   if (!bar) return;
-  const n = getOutbox().length;
+  const waiting = getOutbox().filter((o) => state.offline || !isHeld(o));
+  const n = waiting.length;
+  const slowIn = n ? waiting[0].queuedAt + SLOW_SYNC - Date.now() : 0;
+  const slow = n > 0 && slowIn <= 0;
+  clearTimeout(slowSyncTimer);
+  if (slowIn > 0) slowSyncTimer = setTimeout(renderSyncStatus, slowIn + 50);
   const changes = `${n} change${n === 1 ? "" : "s"}`;
   let kind = "";
   let text = "";
@@ -699,10 +884,10 @@ function renderSyncStatus() {
       + (n ? ` · ${changes} waiting` : " · changes you make will wait here")
       + (state.probing ? " · checking…" : "");
     action = n ? ["Review", openOutboxDialog] : ["Retry", probe];
-  } else if (state.syncing) {
+  } else if (state.syncing && slow) {
     kind = "syncing";
     text = `⟳ Syncing ${changes}…`;
-  } else if (n) {
+  } else if (slow) {
     kind = "waiting";
     text = `${changes} waiting to sync`;
     action = ["Sync now", flushOutbox];
@@ -710,7 +895,7 @@ function renderSyncStatus() {
     kind = "info";
     text = "Newer changes from GitHub are ready";
     action = ["Show", renderAfterLoad];
-  } else if (state.justSynced && Date.now() - state.justSynced < 2500) {
+  } else if (state.justSynced && Date.now() - state.justSynced < 2500 && bar.classList.contains("show")) {
     kind = "synced";
     text = "✓ All changes synced";
     clearTimeout(syncedHideTimer);
@@ -995,7 +1180,7 @@ async function ghPutFile(repo, path, contentObj, sha, message) {
   return json.content.sha;
 }
 
-async function ghPutImage(repo, path, base64Data, message) {
+async function ghPutImage(repo, path, base64Data, message, tries = 0) {
   const res = await ghFetch(`${apiBase(repo)}/${path}`, {
     method: "PUT",
     headers: {
@@ -1005,6 +1190,11 @@ async function ghPutImage(repo, path, base64Data, message) {
     },
     body: JSON.stringify({ message, content: base64Data }),
   }, 90000);
+  // 409: another save to this repo landed at the same moment. The picture itself is fine.
+  if (res.status === 409 && tries < 3) {
+    await pause(600);
+    return ghPutImage(repo, path, base64Data, message, tries + 1);
+  }
   if (!res.ok) throw new Error(`Failed to upload image: ${res.status} ${await res.text()}`);
 }
 
@@ -1031,118 +1221,14 @@ async function saveTasks(repo, newTasks, message) {
   const visibility = visibilityForRepo(repo);
   const current = await ghGetFile(repo, "data/tasks.json");
   assertNoConcurrentChange(visibility, "the tasks list", state.shas[visibility].tasks, current.sha);
-  const newSha = await ghPutFile(repo, "data/tasks.json", { tasks: newTasks }, current.sha, message);
-  state.shas[visibility].tasks = newSha;
-}
-
-// Adding a task is the one mutation that never conflicts with someone else's concurrent
-// change — it doesn't need to know what else happened, just to not clobber it. So instead
-// of building the new list from our (possibly stale) in-memory copy and rejecting on a sha
-// mismatch, read the file fresh right before writing and append to *that*. Returns the
-// fresh list (pre-append) so the caller can resync state.tasks with whatever else changed.
-async function saveTasksAppend(repo, newTask, message) {
-  const visibility = visibilityForRepo(repo);
-  const current = await ghGetFile(repo, "data/tasks.json");
-  const currentTasks = JSON.parse(current.content).tasks;
-  if (currentTasks.some((t) => t.id === newTask.id)) return currentTasks.filter((t) => t.id !== newTask.id);
-  const newSha = await ghPutFile(repo, "data/tasks.json", { tasks: [...currentTasks, newTask] }, current.sha, message);
-  state.shas[visibility].tasks = newSha;
-  return currentTasks;
-}
-
-// A write built from freshly fetched content leaves GitHub ahead of our in-memory copy
-// (anything someone else changed since load is now in the file but not in state). Since
-// state.shas is advanced to the new sha, a later sha-checked write would otherwise see "no
-// concurrent change" and clobber that content from a stale list. So whenever a helper
-// advances the sha it must also resync the in-memory copy of that repo to what it wrote.
-// Repos keep their load order (public first) so the merged "All tasks" order doesn't shuffle.
-// Changes still waiting in the outbox are laid back on top, or they'd vanish from view until
-// they sync, and the offline copy is refreshed so reopening with no signal shows this save.
-function syncRepoTasks(visibility, tasks) {
-  const mine = tasks.map((t) => ({ ...t, _repo: visibility }));
-  const others = state.tasks.filter((t) => t._repo !== visibility);
-  state.tasks = visibility === "public" ? [...mine, ...others] : [...others, ...mine];
-  applyOutbox();
-  saveSnapshotAfterWrite();
-}
-
-function syncRepoHistory(visibility, entries) {
-  const mine = entries.map((e) => ({ ...e, _repo: visibility }));
-  const others = state.history.filter((e) => e._repo !== visibility);
-  state.history = visibility === "public" ? [...mine, ...others] : [...others, ...mine];
-  applyOutbox();
-  saveSnapshotAfterWrite();
+  state.shas[visibility].tasks = await writeList(visibility, "tasks", newTasks, current.sha, message);
 }
 
 async function saveHistory(repo, newEntries, message) {
   const visibility = visibilityForRepo(repo);
   const current = await ghGetFile(repo, "data/history.json");
   assertNoConcurrentChange(visibility, "the history", state.shas[visibility].history, current.sha);
-  const newSha = await ghPutFile(repo, "data/history.json", { entries: newEntries }, current.sha, message);
-  state.shas[visibility].history = newSha;
-}
-
-// Same reasoning as saveTasksAppend: completing a task only adds one history entry, so it
-// doesn't need to agree with our in-memory copy about anything else that changed history.json
-// in the meantime. Fetch fresh, append, write that. An entry already there (a completion
-// replayed from the outbox after a half-finished sync) isn't written twice.
-async function saveHistoryAppend(repo, newEntry, message) {
-  const visibility = visibilityForRepo(repo);
-  const current = await ghGetFile(repo, "data/history.json");
-  const currentEntries = JSON.parse(current.content).entries;
-  if (currentEntries.some((e) => e.id === newEntry.id)) {
-    state.shas[visibility].history = current.sha;
-    syncRepoHistory(visibility, currentEntries);
-    return currentEntries;
-  }
-  const updated = [...currentEntries, newEntry];
-  const newSha = await ghPutFile(repo, "data/history.json", { entries: updated }, current.sha, message);
-  state.shas[visibility].history = newSha;
-  syncRepoHistory(visibility, updated);
-  return currentEntries;
-}
-
-// Most task edits only touch one task's own field(s) — they don't need to agree with our
-// in-memory copy about every other task, only that this one task's identity still exists.
-// So fetch tasks.json fresh, apply mutateFn to just that task within the fresh list (return
-// null/undefined from mutateFn to delete it), and write that back — sidestepping the same
-// false-positive conflict saveTasksAppend avoids for pure appends. If the task is already
-// gone (completed or deleted elsewhere) there's nothing to write; callers can tell from the
-// returned pre-write list.
-async function saveTaskMutation(repo, taskId, mutateFn, message) {
-  const visibility = visibilityForRepo(repo);
-  const current = await ghGetFile(repo, "data/tasks.json");
-  const currentTasks = JSON.parse(current.content).tasks;
-  if (!currentTasks.some((t) => t.id === taskId)) {
-    state.shas[visibility].tasks = current.sha;
-    syncRepoTasks(visibility, currentTasks);
-    return currentTasks;
-  }
-  const updated = currentTasks.map((t) => (t.id === taskId ? mutateFn(t) : t)).filter(Boolean);
-  const newSha = await ghPutFile(repo, "data/tasks.json", { tasks: updated }, current.sha, message);
-  state.shas[visibility].tasks = newSha;
-  syncRepoTasks(visibility, updated);
-  return currentTasks;
-}
-
-// Same as saveTaskMutation, but for a single history entry — e.g. adding a note or photo
-// right after completing a task, which used to spuriously conflict with whatever else had
-// touched history.json (often seconds earlier, from the completion's own history write) in
-// the gap between ticking the box and finishing the note.
-async function saveHistoryMutation(repo, entryId, mutateFn, message) {
-  const visibility = visibilityForRepo(repo);
-  const current = await ghGetFile(repo, "data/history.json");
-  const currentEntries = JSON.parse(current.content).entries;
-  if (!currentEntries.some((h) => h.id === entryId)) {
-    state.shas[visibility].history = current.sha;
-    syncRepoHistory(visibility, currentEntries);
-    return currentEntries;
-  }
-  const updated = currentEntries.map((h) => (h.id === entryId ? mutateFn(h) : h)).filter(Boolean);
-  const newSha = await ghPutFile(repo, "data/history.json", { entries: updated }, current.sha, message);
-  state.shas[visibility].history = newSha;
-  syncRepoHistory(visibility, updated);
-  return currentEntries;
+  state.shas[visibility].history = await writeList(visibility, "history", newEntries, current.sha, message);
 }
 
 // categories.json only exists once someone nests a category, so its absence isn't an
@@ -1155,6 +1241,7 @@ async function saveCategories(newMap, message) {
     sha = undefined; // file doesn't exist yet — PUT without a sha creates it
   }
   await ghPutFile(PUBLIC_REPO, "data/categories.json", { categories: newMap }, sha, message);
+  writes++;
 }
 
 // ---------- category hierarchy ----------
@@ -1196,13 +1283,22 @@ async function nestCategory(child, parent) {
     alert(`Can't move "${parent}" under "${child}" — "${child}" is already nested inside "${parent}".`);
     return;
   }
-  const newMap = { ...state.categories, [child]: parent };
-  try {
-    await saveCategories(newMap, `Nest "${child}" under "${parent}"`);
-    state.categories = newMap;
+  await updateCategories({ ...state.categories, [child]: parent }, `Nest "${child}" under "${parent}"`);
+}
+
+// Shown at once; put back if GitHub doesn't take it.
+async function updateCategories(newMap, message) {
+  const show = (map) => {
+    state.categories = map;
     renderActive();
     renderTree();
+  };
+  const before = state.categories;
+  show(newMap);
+  try {
+    await exclusive(() => saveCategories(newMap, message));
   } catch (err) {
+    show(before);
     alert(`Couldn't update categories: ${err.message}`);
   }
 }
@@ -1211,14 +1307,7 @@ async function unnestCategory(child) {
   if (!requireToken()) return;
   const newMap = { ...state.categories };
   delete newMap[child];
-  try {
-    await saveCategories(newMap, `Un-nest "${child}"`);
-    state.categories = newMap;
-    renderActive();
-    renderTree();
-  } catch (err) {
-    alert(`Couldn't update categories: ${err.message}`);
-  }
+  await updateCategories(newMap, `Un-nest "${child}"`);
 }
 
 // A category name is its identity everywhere it's used — task.category strings,
@@ -1238,28 +1327,31 @@ async function renameCategory(oldName, newName) {
     return false;
   }
   try {
-    for (const repo of [PUBLIC_REPO, PRIVATE_REPO]) {
-      const visibility = visibilityForRepo(repo);
-      const repoTasks = state.tasks.filter((t) => t._repo === visibility);
-      if (repoTasks.some((t) => t.category === oldName)) {
-        assertLoaded(visibility);
-        const updated = repoTasks.map((t) => stripRepo(t.category === oldName ? { ...t, category: newName } : t));
-        await saveTasks(repo, updated, `Rename category "${oldName}" to "${newName}"`);
+    await exclusive(async () => {
+      await settleOutbox();
+      for (const repo of [PUBLIC_REPO, PRIVATE_REPO]) {
+        const visibility = visibilityForRepo(repo);
+        const repoTasks = state.tasks.filter((t) => t._repo === visibility);
+        if (repoTasks.some((t) => t.category === oldName)) {
+          assertLoaded(visibility);
+          const updated = repoTasks.map((t) => stripRepo(t.category === oldName ? { ...t, category: newName } : t));
+          await saveTasks(repo, updated, `Rename category "${oldName}" to "${newName}"`);
+        }
+        const repoHistory = state.history.filter((h) => h._repo === visibility);
+        if (repoHistory.some((h) => h.category === oldName)) {
+          assertLoaded(visibility);
+          const updatedHistory = repoHistory.map((h) => stripRepo(h.category === oldName ? { ...h, category: newName } : h));
+          await saveHistory(repo, updatedHistory, `Rename category "${oldName}" to "${newName}"`);
+        }
       }
-      const repoHistory = state.history.filter((h) => h._repo === visibility);
-      if (repoHistory.some((h) => h.category === oldName)) {
-        assertLoaded(visibility);
-        const updatedHistory = repoHistory.map((h) => stripRepo(h.category === oldName ? { ...h, category: newName } : h));
-        await saveHistory(repo, updatedHistory, `Rename category "${oldName}" to "${newName}"`);
+      if (Object.keys(state.categories).includes(oldName) || Object.values(state.categories).includes(oldName)) {
+        const newMap = {};
+        for (const [child, parent] of Object.entries(state.categories)) {
+          newMap[child === oldName ? newName : child] = parent === oldName ? newName : parent;
+        }
+        await saveCategories(newMap, `Rename category "${oldName}" to "${newName}"`);
       }
-    }
-    if (Object.keys(state.categories).includes(oldName) || Object.values(state.categories).includes(oldName)) {
-      const newMap = {};
-      for (const [child, parent] of Object.entries(state.categories)) {
-        newMap[child === oldName ? newName : child] = parent === oldName ? newName : parent;
-      }
-      await saveCategories(newMap, `Rename category "${oldName}" to "${newName}"`);
-    }
+    });
     if (state.selectedCategory === oldName) state.selectedCategory = newName;
     await loadData();
     applyDefaultCategory();
@@ -1277,7 +1369,7 @@ function repoFor(visibility) {
 // Every write rebuilds a repo's whole task list from what's in memory, so writing a
 // repo we failed to fully read would silently delete the tasks we never saw. Refuse.
 // Offline, what's in memory came from the saved copy, so these writes wait for a connection
-// (one-task changes don't come through here: they queue, see saveOrQueue).
+// (changes to one task don't come through here: they queue, see saveOrQueue).
 function assertLoaded(visibility) {
   if (state.offline) {
     probe();
@@ -2164,19 +2256,7 @@ function onTaskDragEnd(e) {
 async function reorderTask(draggedTask, targetTask) {
   if (!requireToken()) return;
   try {
-    assertLoaded(draggedTask._repo);
-  } catch (err) {
-    alert(err.message);
-    return;
-  }
-  const otherRepoTasks = state.tasks.filter((t) => t._repo !== draggedTask._repo);
-  const repoTasks = state.tasks.filter((t) => t._repo === draggedTask._repo && t.id !== draggedTask.id);
-  const targetIndex = repoTasks.findIndex((t) => t.id === targetTask.id);
-  repoTasks.splice(targetIndex, 0, draggedTask);
-
-  try {
-    await saveTasks(repoFor(draggedTask._repo), repoTasks.map(stripRepo), `Reorder: ${draggedTask.title}`);
-    state.tasks = [...otherRepoTasks, ...repoTasks];
+    await saveOrQueue(makeOp("move", draggedTask._repo, { taskId: draggedTask.id, before: targetTask.id, label: `Reorder: ${draggedTask.title}` }));
     renderActive();
   } catch (err) {
     alert(`Couldn't save new order: ${err.message}`);
@@ -2312,40 +2392,25 @@ function renderAssistTabCount() {
 
 const stripRepo = ({ _repo, ...rest }) => rest;
 
+// Two repos can't be written in one go, so the copy lands in the new one before it leaves the
+// old one (`after`): if the connection drops in between, the task is briefly in both, never gone.
 async function toggleVisibility(task, btnEl) {
   if (!requireToken()) return;
-  const fromVisibility = task._repo;
-  const toVisibility = fromVisibility === "private" ? "public" : "private";
+  const from = task._repo;
+  const to = from === "private" ? "public" : "private";
+  const now = state.tasks.find((t) => taskKey(t) === taskKey(task)) || task;
+  const add = makeOp("add", to, { task: stripRepo(now), replace: true, label: `Make ${to}: ${now.title}` });
+  const remove = makeOp("delete", from, { taskId: now.id, after: add.id, label: `Remove from ${from}: ${now.title}` });
   btnEl.disabled = true;
-  btnEl.textContent = "…";
-  let addedToDestination = false;
   try {
-    assertLoaded(fromVisibility);
-    assertLoaded(toVisibility);
-
-    const remainingInFrom = state.tasks.filter((t) => t._repo === fromVisibility && t.id !== task.id).map(stripRepo);
-    const existingInTo = state.tasks.filter((t) => t._repo === toVisibility && t.id !== task.id).map(stripRepo);
-    const movedTask = stripRepo(task);
-
-    // Add to the destination BEFORE removing from the source. There's no way to make
-    // two repo writes atomic, so pick the failure that's recoverable: a task briefly in
-    // both places is visible and fixable, a task deleted before it landed is just gone.
-    await saveTasks(repoFor(toVisibility), [...existingInTo, movedTask], `Make ${toVisibility}: ${task.title}`);
-    addedToDestination = true;
-    await saveTasks(repoFor(fromVisibility), remainingInFrom, `Remove from ${fromVisibility}: ${task.title}`);
-
-    await loadData();
+    await saveOrQueue([add, remove]);
+    const newKey = taskKey({ ...now, _repo: to });
+    if (state.selectedAssistKey === taskKey(now)) state.selectedAssistKey = newKey;
+    if (state.selectedActiveTaskKey === taskKey(now)) state.selectedActiveTaskKey = newKey;
+    renderAfterLoad();
   } catch (err) {
-    alert(
-      addedToDestination
-        ? `Half-finished move: "${task.title}" was copied to ${toVisibility} but couldn't be removed from ${fromVisibility}, so it now appears twice. Reload and toggle it again to clean up.\n\n${err.message}`
-        : `Couldn't move task: ${err.message}`
-    );
+    alert(`Couldn't move task: ${err.message}`);
     btnEl.disabled = false;
-    btnEl.textContent = visShortLabel(fromVisibility);
-    btnEl.classList.remove("public", "private");
-    btnEl.classList.add(visClass(fromVisibility));
-    if (addedToDestination) await loadData();
   }
 }
 
@@ -2383,8 +2448,7 @@ async function completeTask(task, checkBtn) {
       ...((task.suggestions || []).length ? { suggestions: task.suggestions } : {}),
     };
 
-    // History first, then removal (see runOp) — if the second write fails the task is
-    // still on the list and can be ticked again, rather than erased with no record.
+    // History is written first, then the removal (see saveBatch): never erased with no record.
     const outcome = await saveOrQueue(makeOp("complete", task._repo, { taskId: task.id, entry, label: `Complete task: ${task.title}` }));
 
     if (state.selectedAssistKey === taskKey(task)) state.selectedAssistKey = null;
@@ -2456,9 +2520,6 @@ el("#complete-form").addEventListener("submit", async (e) => {
     // wait in the outbox like any other one-task change; the photo needs a connection.
     let images = entry.images || [];
     await saveOrQueue(makeOp("historyNote", entry._repo, { entryId: entry.id, note, label: `Update note: ${entry.title}` }));
-    state.history = state.history.map((h) =>
-      h.id === entry.id && h._repo === entry._repo ? { ...h, note } : h
-    );
     renderTree();
     el("#complete-dialog").close();
 
@@ -2470,10 +2531,7 @@ el("#complete-form").addEventListener("submit", async (e) => {
         const imagePath = `images/${safeCat}/${entry.id}.jpg`;
         await ghPutImage(repo, imagePath, base64, `Add image for ${entry.title}`);
         images = [imagePath];
-        await saveHistoryMutation(repo, entry.id, (h) => ({ ...h, images }), `Add image: ${entry.title}`);
-        state.history = state.history.map((h) =>
-          h.id === entry.id && h._repo === entry._repo ? { ...h, images } : h
-        );
+        await saveOrQueue(makeOp("historyFields", entry._repo, { entryId: entry.id, fields: { images }, label: `Add image: ${entry.title}` }));
         renderTree();
       } catch (imgErr) {
         alert(`Your note saved, but the photo didn't upload: ${imgErr.message}\n\nThe note itself is safe — you can try attaching the photo again from the History tab later.`);
@@ -2490,53 +2548,47 @@ el("#complete-form").addEventListener("submit", async (e) => {
 // ---------- deleting a task ----------
 // No confirm dialog — delete happens immediately and can be undone from the toast for
 // a few seconds, which is faster for the common case (no popup) without making a
-// mis-tap unrecoverable. The actual GitHub write is deferred until the undo window
-// closes, so hitting Undo never needs a second network round trip to "un-delete".
+// mis-tap unrecoverable. The op waits in the outbox until the undo window closes (`hold`), so
+// Undo just takes it back out, and closing the page meanwhile doesn't lose the delete.
 const DELETE_UNDO_MS = 6000;
+const undoHold = () => ({ hold: Date.now() + DELETE_UNDO_MS + 300 });
+const idAfter = (list, id) => list[list.findIndex((x) => x.id === id) + 1]?.id; // where to put it back
 
 async function deleteTask(task, card) {
   if (!requireToken()) return;
-  const prevTasks = state.tasks;
+  const now = state.tasks.find((t) => taskKey(t) === taskKey(task)) || task;
+  const before = idAfter(state.tasks.filter((t) => t._repo === now._repo), now.id);
+  const op = makeOp("delete", now._repo, { taskId: now.id, ...undoHold(), label: `Delete task: ${now.title}` });
+  const refresh = () => {
+    renderCategoryOptions();
+    renderAssistList();
+    renderAssistTabCount();
+  };
+  try {
+    await saveOrQueue(op);
+  } catch (err) {
+    alert(`Couldn't delete "${now.title}": ${err.message}`);
+    return;
+  }
   if (card) card.classList.add("completing");
-  state.tasks = state.tasks.filter((t) => !(t.id === task.id && t._repo === task._repo));
-  renderCategoryOptions();
-  renderAssistList();
-  renderAssistTabCount();
-  if (state.selectedAssistKey === taskKey(task)) {
+  refresh();
+  if (state.selectedAssistKey === taskKey(now)) {
     state.selectedAssistKey = null;
     renderAssistDetail();
   }
   if (card) setTimeout(() => card.remove(), 300);
   else renderActive();
 
-  let undone = false;
   showToast({
-    message: `Deleted "${task.title}"`,
+    message: `Deleted "${now.title}"`,
     actionLabel: "Undo",
     duration: DELETE_UNDO_MS,
     onAction: () => {
-      undone = true;
-      state.tasks = prevTasks;
+      undoOp(op, makeOp("add", now._repo, { task: stripRepo(now), before, label: `Undo delete: ${now.title}` }));
       renderActive();
-      renderCategoryOptions();
-      renderAssistList();
-      renderAssistTabCount();
+      refresh();
     },
   });
-
-  setTimeout(async () => {
-    if (undone) return;
-    try {
-      await saveOrQueue(makeOp("delete", task._repo, { taskId: task.id, label: `Delete task: ${task.title}` }));
-    } catch (err) {
-      state.tasks = prevTasks;
-      renderActive();
-      renderCategoryOptions();
-      renderAssistList();
-      renderAssistTabCount();
-      alert(`Couldn't delete "${task.title}": ${err.message}. It's back on your list.`);
-    }
-  }, DELETE_UNDO_MS + 300);
 }
 
 // ---------- toasts ----------
@@ -2865,7 +2917,11 @@ function categoryColor(name) {
 // category — each entry's dot is colored by its category (see categoryColor), so
 // the timeline reads like a simple git-log graph: one line, colored "lanes" by
 // category, without the layout complexity of dots actually diverging/merging.
+let treeStale = false;
 function renderTree() {
+  // Hundreds of rows, so it's only drawn while the History tab is showing (see switchToTab).
+  treeStale = el("#tree-view").classList.contains("hidden");
+  if (treeStale) return;
   const container = el("#tree-groups");
   container.innerHTML = "";
   if (state.history.length === 0) {
@@ -3209,45 +3265,28 @@ function wireTaskDetailInteractivity(task, card) {
   });
 }
 
-// Same instant + undo pattern as deleting an active task (see deleteTask) — no confirm
-// dialog, the write is deferred behind the undo window.
+// Same instant + undo pattern as deleting an active task (see deleteTask).
 async function deleteHistoryEntry(entry, nodeEl) {
   if (!requireToken()) return;
+  const op = makeOp("historyDelete", entry._repo, { entryId: entry.id, ...undoHold(), label: `Delete history entry: ${entry.title}` });
   try {
-    assertLoaded(entry._repo);
+    await saveOrQueue(op);
   } catch (err) {
-    alert(err.message);
+    alert(`Couldn't delete "${entry.title}" from history: ${err.message}`);
     return;
   }
-
-  const prevHistory = state.history;
   nodeEl.classList.add("completing");
-  state.history = state.history.filter((h) => !(h.id === entry.id && h._repo === entry._repo));
   setTimeout(() => nodeEl.remove(), 300);
 
-  let undone = false;
   showToast({
     message: `Deleted "${entry.title}" from history`,
     actionLabel: "Undo",
     duration: DELETE_UNDO_MS,
     onAction: () => {
-      undone = true;
-      state.history = prevHistory;
+      undoOp(op, makeOp("historyAdd", entry._repo, { entry: stripRepo(entry), label: `Undo delete: ${entry.title}` }));
       renderTree();
     },
   });
-
-  setTimeout(async () => {
-    if (undone) return;
-    try {
-      const repo = repoFor(entry._repo);
-      await saveHistoryMutation(repo, entry.id, () => null, `Delete history entry: ${entry.title}`);
-    } catch (err) {
-      state.history = prevHistory;
-      renderTree();
-      alert(`Couldn't delete "${entry.title}" from history: ${err.message}. It's back.`);
-    }
-  }, DELETE_UNDO_MS + 300);
 }
 
 // Spins up a fresh active task from a completed history entry — just title and
@@ -3378,16 +3417,20 @@ function newNoteId() {
   return "n-" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 }
 
+function notesChange(base, newItems) {
+  const before = new Map(base.map((n) => [n.id, JSON.stringify(n)]));
+  return {
+    upserts: newItems.filter((n) => before.get(n.id) !== JSON.stringify(n)),
+    deletes: base.filter((n) => !newItems.some((m) => m.id === n.id)).map((n) => n.id),
+  };
+}
+
 // Every note write also drops the legacy scratchpad fields, so a task migrates to the
 // new shape the first time anyone touches its notes — no separate migration step needed.
-// Only what changed relative to `base` (the notes as they were before this edit) is sent,
-// and merged by id into the task's current notes: a stale page can't wipe a note added on
+// Only what changed relative to the notes as they were before this edit is sent, and merged by id into the task's current notes: a stale page can't wipe a note added on
 // another device, and the same change can wait in the outbox while offline.
-async function saveNoteItems(task, newItems, message, base = noteItems(task)) {
-  const before = new Map(base.map((n) => [n.id, JSON.stringify(n)]));
-  const upserts = newItems.filter((n) => before.get(n.id) !== JSON.stringify(n));
-  const deletes = base.filter((n) => !newItems.some((m) => m.id === n.id)).map((n) => n.id);
-  await saveOrQueue(makeOp("notes", task._repo, { taskId: task.id, upserts, deletes, label: message }));
+async function saveNoteItems(task, newItems, message) {
+  await saveOrQueue(makeOp("notes", task._repo, { taskId: task.id, ...notesChange(noteItems(task), newItems), label: message }));
   task.noteItems = newItems;
   delete task.scratchpad;
   delete task.scratchpadUpdated;
@@ -3576,9 +3619,7 @@ function claudeNoteItems(task) {
 }
 
 async function saveClaudeNotes(task, newItems, message) {
-  assertLoaded(task._repo);
-  const repo = repoFor(task._repo);
-  await saveTaskMutation(repo, task.id, (t) => ({ ...t, claudeNotes: newItems }), message);
+  await saveOrQueue(makeOp("claudeNotes", task._repo, { taskId: task.id, ...notesChange(claudeNoteItems(task), newItems), label: message }));
   task.claudeNotes = newItems;
 }
 
@@ -3611,44 +3652,45 @@ async function toggleClaudeNoteDone(task, id) {
 }
 
 async function deleteClaudeNoteItem(task, id, liEl) {
+  await deleteNote(task, id, liEl, { kind: "claudeNotes", key: "claudeNotes", items: claudeNoteItems, deleted: "Deleted agent note", label: "Delete Claude's note" });
+}
+
+// Same instant + undo pattern as everywhere else deletion happens in this app.
+async function deleteNote(task, id, liEl, { kind, key, items, deleted, label }) {
   if (!requireToken()) return;
+  const note = items(task).find((n) => n.id === id);
+  if (!note) return;
+  const before = idAfter(items(task), id);
+  const op = makeOp(kind, task._repo, { taskId: task.id, upserts: [], deletes: [id], ...undoHold(), label: `${label}: ${task.title}` });
+  // `task` can be an older copy than the one in state; keep both in step.
+  const keepInStep = () => {
+    const now = state.tasks.find((t) => taskKey(t) === taskKey(task));
+    if (now) task[key] = items(now);
+  };
   try {
-    assertLoaded(task._repo);
+    await saveOrQueue(op);
   } catch (err) {
-    alert(err.message);
+    alert(`Couldn't delete note: ${err.message}`);
     return;
   }
-  const prevItems = claudeNoteItems(task);
+  keepInStep();
   liEl.classList.add("completing");
-  const optimistic = prevItems.filter((n) => n.id !== id);
-  task.claudeNotes = optimistic;
+  renderAssistList();
   renderActive();
   setTimeout(() => liEl.remove(), 300);
 
-  let undone = false;
   showToast({
-    message: "Deleted agent note",
+    message: deleted,
     actionLabel: "Undo",
     duration: DELETE_UNDO_MS,
     onAction: () => {
-      undone = true;
-      task.claudeNotes = prevItems;
+      undoOp(op, makeOp(kind, task._repo, { taskId: task.id, upserts: [note], deletes: [], before, label: `Undo delete note: ${task.title}` }));
+      keepInStep();
+      renderAssistList();
       renderAssistDetail();
       renderActive();
     },
   });
-
-  setTimeout(async () => {
-    if (undone) return;
-    try {
-      await saveClaudeNotes(task, optimistic, `Delete Claude's note: ${task.title}`);
-    } catch (err) {
-      task.claudeNotes = prevItems;
-      renderAssistDetail();
-      renderActive();
-      alert(`Couldn't delete note: ${err.message}. It's back.`);
-    }
-  }, DELETE_UNDO_MS + 300);
 }
 
 function noteItemHtml(n) {
@@ -3721,43 +3763,8 @@ async function toggleNoteDone(task, id) {
   }
 }
 
-// Same instant + undo pattern as everywhere else deletion happens in this app.
 async function deleteNoteItem(task, id, liEl) {
-  if (!requireToken()) return;
-  const prevItems = noteItems(task);
-  liEl.classList.add("completing");
-  const optimistic = prevItems.filter((n) => n.id !== id);
-  task.noteItems = optimistic;
-  renderAssistList();
-  renderActive();
-  setTimeout(() => liEl.remove(), 300);
-
-  let undone = false;
-  showToast({
-    message: "Deleted note",
-    actionLabel: "Undo",
-    duration: DELETE_UNDO_MS,
-    onAction: () => {
-      undone = true;
-      task.noteItems = prevItems;
-      renderAssistList();
-      renderAssistDetail();
-      renderActive();
-    },
-  });
-
-  setTimeout(async () => {
-    if (undone) return;
-    try {
-      await saveNoteItems(task, optimistic, `Delete note: ${task.title}`, prevItems);
-    } catch (err) {
-      task.noteItems = prevItems;
-      renderAssistList();
-      renderAssistDetail();
-      renderActive();
-      alert(`Couldn't delete note: ${err.message}. It's back.`);
-    }
-  }, DELETE_UNDO_MS + 300);
+  await deleteNote(task, id, liEl, { kind: "notes", key: "noteItems", items: noteItems, deleted: "Deleted note", label: "Delete note" });
 }
 
 function setAssistStatus(text, kind) {
@@ -3879,6 +3886,7 @@ function switchToTab(tab) {
   el("#categories-menu-btn").classList.toggle("hidden", tab !== "active");
   if (tab !== "active") closeCategoriesSheet();
   saveUiState();
+  if (tab === "tree" && treeStale) renderTree();
   if (tab === "assist") {
     renderAssistList();
     renderAssistDetail();
@@ -4181,7 +4189,8 @@ if (SORTS[savedUiState.sortMode]) state.sortMode = savedUiState.sortMode;
 else if (savedUiState.showCategoryHeaders) state.sortMode = "category";
 if (savedUiState.tab && TAB_ORDER.includes(savedUiState.tab)) switchToTab(savedUiState.tab);
 
-loadData();
+// After the whole script has run: it draws the saved copy straight away.
+queueMicrotask(() => loadData());
 
 // ---------- desktop Joy rides along (local only) ----------
 // When desktop Joy runs on this PC, she listens on 127.0.0.1 and answers only this site. The page tells
