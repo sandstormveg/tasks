@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Research tool — bundled from sandstormveg/Journal_system (tools/research.mjs). inputs:dc2cf9d7b8fe5df1
+// Research tool — bundled from sandstormveg/Journal_system (tools/research.mjs). inputs:def38a8793e48c8c
 // Do not edit here; rebuild with `npm run bundle-cli` in the app repository.
 
 // tools/research.mjs
@@ -1362,6 +1362,7 @@ var MIME_EXT = {
   "image/webp": "webp",
   "image/gif": "gif",
   "image/heic": "heic",
+  "image/svg+xml": "svg",
   "audio/webm": "webm",
   "audio/mp4": "m4a",
   "audio/mpeg": "mp3",

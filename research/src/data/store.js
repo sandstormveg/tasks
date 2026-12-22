@@ -367,5 +367,5 @@ export class Store {
 
 export function guessMime(path) {
   const ext = path.split(".").pop().toLowerCase();
-  return { jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png", webp: "image/webp", gif: "image/gif", webm: "audio/webm", m4a: "audio/mp4", mp3: "audio/mpeg", ogg: "audio/ogg", wav: "audio/wav", pdf: "application/pdf", txt: "text/plain", enc: "application/octet-stream" }[ext] || "application/octet-stream";
+  return { jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png", webp: "image/webp", gif: "image/gif", svg: "image/svg+xml", webm: "audio/webm", m4a: "audio/mp4", mp3: "audio/mpeg", ogg: "audio/ogg", wav: "audio/wav", pdf: "application/pdf", txt: "text/plain", enc: "application/octet-stream" }[ext] || "application/octet-stream";
 }
