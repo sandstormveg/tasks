@@ -1462,7 +1462,7 @@ function categoryRailRow(name, label, count, depth, nestable) {
   row.innerHTML = `
     <span class="cat-item-label">${esc(label)}</span>
     <span class="cat-item-right">
-      <span class="cat-count">${count}</span>
+      <span class="cat-count" role="img" aria-label="${count} tasks">${count}</span>
       ${nestable ? `<button type="button" class="category-move-btn" title="Move this category under another one">⇅</button>` : ""}
       ${parent ? `<button type="button" class="category-detach" title="Remove from &quot;${esc(parent)}&quot;">✕</button>` : ""}
     </span>
@@ -2387,7 +2387,7 @@ function renderAssistTabCount() {
   if (!tabBtn) return;
   const n = assistTasks().length;
   tabBtn.title = n ? `Assistance (${n})` : "Assistance";
-  tabBtn.innerHTML = `<span class="assist-tab-star">✦</span>${n ? `<span class="assist-tab-count">${n}</span>` : ""}`;
+  tabBtn.innerHTML = `<span class="assist-tab-star">✦</span>${n ? `<span class="assist-tab-count" role="img" aria-label="${n} tasks">${n}</span>` : ""}`;
 }
 
 const stripRepo = ({ _repo, ...rest }) => rest;
@@ -3179,7 +3179,7 @@ function taskDetailHtml(task) {
           <ul class="note-list task-claude-note-list">${claudeNotes.map(claudeNoteItemHtml).join("")}</ul>
         </div>` : ""}
       <div class="node-detail-section">
-        <h4>✎ Notes${items.length ? ` <span class="count">${items.length}</span>` : ""}</h4>
+        <h4>✎ Notes${items.length ? ` <span class="count" role="img" aria-label="${items.length} items">${items.length}</span>` : ""}</h4>
         ${items.length ? `<ul class="note-list task-note-list">${items.map(noteItemHtml).join("")}</ul>` : ""}
         <form class="add-note-form task-add-note-form">
           <textarea rows="1" class="task-add-note-input" placeholder="Add a note… (paste an image too)"></textarea>
@@ -3468,7 +3468,7 @@ function renderAssistDetail() {
     </div>
 
     <div class="assist-section">
-      <h3>✦ Agent suggestions${suggestions.length ? ` <span class="count">${suggestions.length}</span>` : ""}</h3>
+      <h3>✦ Agent suggestions${suggestions.length ? ` <span class="count" role="img" aria-label="${suggestions.length} items">${suggestions.length}</span>` : ""}</h3>
       ${suggestions.length
         ? `<ul class="suggestion-list">${suggestions.map((s, i) => `
             <li>
@@ -3482,14 +3482,14 @@ function renderAssistDetail() {
     </div>
 
     <div class="assist-section">
-      <h3>🤖 Agent notes${cNotes.length ? ` <span class="count">${cNotes.length}</span>` : ""}</h3>
+      <h3>🤖 Agent notes${cNotes.length ? ` <span class="count" role="img" aria-label="${cNotes.length} items">${cNotes.length}</span>` : ""}</h3>
       ${cNotes.length
         ? `<ul class="note-list" id="claude-note-list">${cNotes.map(claudeNoteItemHtml).join("")}</ul>`
         : `<div class="assist-hint">Nothing here yet. When an AI assistant actually does something on this task (not just research), it records it here — tick the box once you've seen it.</div>`}
     </div>
 
     <div class="assist-section">
-      <h3>✎ Your notes${items.length ? ` <span class="count">${items.length}</span>` : ""}</h3>
+      <h3>✎ Your notes${items.length ? ` <span class="count" role="img" aria-label="${items.length} items">${items.length}</span>` : ""}</h3>
       ${items.length ? `<ul class="note-list" id="note-list">${items.map(noteItemHtml).join("")}</ul>` : ""}
       ${items.length === 0 ? `<div class="assist-hint">No notes yet — add one below. Ideas, plans, links, anything you want to remember about this task.</div>` : ""}
       <form id="add-note-form" class="add-note-form">
