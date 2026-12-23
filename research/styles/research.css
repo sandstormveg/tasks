@@ -223,6 +223,19 @@ button.tag { cursor: pointer; }
 .seek-hits { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
 .seek-hits li { line-height: 1.35; overflow-wrap: anywhere; }
 .seek-hits a { color: var(--ink); text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--warn) 60%, transparent); text-underline-offset: 3px; }
+/* Marginalia's desk (src/research/desk.js): the boards' questions waiting for you, and answers not acted on yet. */
+.desk { border: 1px solid color-mix(in srgb, var(--warn) 40%, var(--line)); border-radius: 14px; padding: 10px 12px; margin-bottom: 12px; background: var(--surface); }
+.desk-h { display: flex; gap: 6px; align-items: center; font: 700 12px/1.2 var(--font-ui); letter-spacing: 0.06em; text-transform: uppercase; color: var(--warn); margin: 2px 0 8px; }
+.desk-h svg { width: 14px; height: 14px; }
+.desk-h + .desk-list + .desk-h, .desk-more + .desk-h { margin-top: 14px; }
+.desk-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.desk-item { display: grid; gap: 2px; line-height: 1.35; overflow-wrap: anywhere; }
+.desk-link { color: var(--ink); text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--warn) 60%, transparent); text-underline-offset: 3px; }
+.desk-new { display: inline-block; margin-right: 6px; padding: 0 6px; border-radius: 8px; font: 700 10px/16px var(--font-ui); letter-spacing: 0.05em; text-transform: uppercase; background: var(--warn); color: var(--surface); vertical-align: 1px; }
+.desk-why { color: var(--ink-2); }
+.desk-why.you { color: var(--warn); }
+.desk-done { justify-self: start; margin-top: 2px; }
+.desk-more { margin: 6px 0 0; }
 .deposit-recent .deposit-more { display: flex; gap: 8px; flex-wrap: wrap; margin: 10px 0 4px; }
 .held-file { display: inline-flex; align-items: center; gap: 4px; }
 .corkboard-toggle { margin: 4px 0 6px; }

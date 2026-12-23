@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Research tool — bundled from sandstormveg/Journal_system (tools/research.mjs). inputs:def38a8793e48c8c
+// Research tool — bundled from sandstormveg/Journal_system (tools/research.mjs). inputs:af5728184d2c245d
 // Do not edit here; rebuild with `npm run bundle-cli` in the app repository.
 
 // tools/research.mjs
@@ -1599,13 +1599,13 @@ function validateExperiment(rec) {
   return errors;
 }
 function columns(list) {
-  const live = list.filter((x) => !x.deleted);
+  const live2 = list.filter((x) => !x.deleted);
   const by = (k2) => (a, b2) => String(b2[k2] || b2.updated || "").localeCompare(String(a[k2] || a.updated || ""));
   return {
-    proposed: live.filter((x) => x.status === "proposed").sort(by("created")),
-    active: live.filter((x) => x.status === "active").sort(by("selected")),
-    done: live.filter((x) => x.status === "done").sort(by("finished")),
-    shelved: live.filter((x) => x.status === "shelved").sort(by("updated"))
+    proposed: live2.filter((x) => x.status === "proposed").sort(by("created")),
+    active: live2.filter((x) => x.status === "active").sort(by("selected")),
+    done: live2.filter((x) => x.status === "done").sort(by("finished")),
+    shelved: live2.filter((x) => x.status === "shelved").sort(by("updated"))
   };
 }
 
@@ -2351,6 +2351,98 @@ function curate(parts, { cards = {}, sources = {} } = {}) {
   const bridges = parts.strings.filter((s) => differentDomain(cx.addr[s.from], cx.addr[s.to])).map((s) => s.id);
   return { findings, insights, bridges };
 }
+
+// src/core/desk.js
+var LATER = /^(later|not now|not yet|wait|park)/i;
+var NO = /^(no\b|nope|keep|leave|skip|don'?t|do not|cancel)/i;
+var CHANGES = /^changes/i;
+var MERGE = /^(approve|merge|ship|lgtm)/i;
+var REMOVE = /\b(remove|delete|drop|prune)\b/i;
+var DONE_COLORS = /* @__PURE__ */ new Set(["yellow", "green"]);
+var DONE_TAGS = /* @__PURE__ */ new Set(["built", "done", "merged", "shipped"]);
+var live = (r) => r && !r.deleted;
+function answerKind(answer) {
+  const a = String(answer || "").trim();
+  if (!a) return "";
+  if (LATER.test(a)) return "later";
+  if (CHANGES.test(a)) return "changes";
+  if (NO.test(a)) return "no";
+  if (MERGE.test(a)) return "approve";
+  if (/^other$/i.test(a)) return "other";
+  return "yes";
+}
+var questionText = (q2, n = 90) => {
+  const t = String(q2.body || q2.title || "").split("\n").find((l) => l.trim())?.trim() || "A question";
+  return t.length > n ? `${t.slice(0, n - 1).replace(/\s+\S*$/, "")}\u2026` : t;
+};
+function prState(pin, pulls) {
+  const k2 = pin?.repo && pin?.number ? `${pin.repo}#${pin.number}` : "";
+  const now = k2 && pulls?.[k2];
+  return { state: now?.state || pin.pr_state || "", updated: now?.updated_at || "", live: !!now?.state, key: k2 };
+}
+function stillToDo(q2, about, kind, { pulls } = {}) {
+  if (q2.acted) return null;
+  if (kind === "no" || kind === "later" || !kind) return null;
+  if (q2.about && !live(about)) return null;
+  if (about?.kind === "pr") {
+    const pr2 = prState(about, pulls);
+    if (pr2.state === "merged" || pr2.state === "closed") return null;
+    const n = about.number ? `#${about.number}` : "it";
+    if (kind === "changes") {
+      return pr2.updated && Date.parse(pr2.updated) > Date.parse(q2.answered || 0) ? { why: `You asked for changes and ${n} has moved since. Worth another look.`, you: true } : { why: `You asked for changes on ${n}. Not back yet.`, you: false };
+    }
+    return kind === "approve" ? { why: `You approved ${n}. It isn't merged yet.`, you: true } : { why: `You answered "${q2.answer}" on ${n}. It isn't merged yet.`, you: true };
+  }
+  if (about) {
+    const removeAsked = REMOVE.test(q2.answer) || REMOVE.test(q2.body || "") && kind === "yes";
+    if (removeAsked) return { why: "You said remove it. It's still on the board.", you: false };
+    if (DONE_COLORS.has(about.color) || (about.tags || []).some((t) => DONE_TAGS.has(String(t).toLowerCase()))) return null;
+    return kind === "other" ? { why: "You wrote your own answer. No sign yet that it was taken up.", you: false } : { why: `You said ${q2.answer.toLowerCase()}. Not started yet.`, you: false };
+  }
+  return kind === "other" ? { why: "You wrote your own answer. No sign yet that it was taken up.", you: false } : { why: `You said ${q2.answer.toLowerCase()}. No sign yet that it was done.`, you: false };
+}
+function boardDesk(records, { seen = "", pulls = {} } = {}) {
+  const boards = new Map(records.filter((r) => r.type === "board" && live(r)).map((b2) => [b2.id, b2]));
+  const pins = new Map(records.filter((r) => r.type === "pin").map((p) => [p.id, p]));
+  const seenAt = Date.parse(seen) || 0;
+  const open = [];
+  const undone = [];
+  const toCheck = /* @__PURE__ */ new Set();
+  let parked = 0;
+  for (const q2 of pins.values()) {
+    if (q2.kind !== "question" || !live(q2) || !boards.has(q2.board)) continue;
+    const board = boards.get(q2.board);
+    const about = q2.about ? pins.get(q2.about) : null;
+    const aboutTitle = live(about) ? String(about.title || "").trim() : "";
+    const short = questionText(q2);
+    const named = aboutTitle && short.length <= 30;
+    const base = { id: q2.id, board: q2.board, boardTitle: board.title || "a board", text: named ? `${short} \u201C${questionText({ body: aboutTitle }, 70)}\u201D` : short, about: named ? "" : aboutTitle, href: `#/board/${q2.board}?focus=${q2.id}` };
+    if (about?.kind === "pr" && about.repo && about.number && !["merged", "closed"].includes(about.pr_state)) toCheck.add(`${about.repo}#${about.number}`);
+    if (!q2.answer) {
+      open.push({ ...base, created: q2.created || "", fresh: !!seenAt && (Date.parse(q2.created) || 0) > seenAt });
+      continue;
+    }
+    const kind = answerKind(q2.answer);
+    if (kind === "later" && !q2.acted) parked++;
+    const todo = stillToDo(q2, about, kind, { pulls });
+    if (todo) undone.push({ ...base, answer: q2.answer, answered: q2.answered || "", ...todo });
+  }
+  const byBoard = (list, when) => {
+    const groups = /* @__PURE__ */ new Map();
+    for (const it of list) groups.set(it.board, [...groups.get(it.board) || [], it]);
+    for (const g of groups.values()) g.sort((a, b2) => String(b2[when]).localeCompare(String(a[when])) || a.id.localeCompare(b2.id));
+    return [...groups.values()].sort((a, b2) => b2.some((x) => x.fresh) - a.some((x) => x.fresh) || b2.length - a.length).flat();
+  };
+  const openSorted = byBoard(open, "created");
+  return {
+    open: openSorted,
+    fresh: openSorted.filter((q2) => q2.fresh).length,
+    undone: byBoard(undone, "answered").sort((a, b2) => b2.you - a.you),
+    parked,
+    pulls: [...toCheck]
+  };
+}
+var actedPatch = ({ now, by = "self", note = "" }) => ({ acted: now, acted_by: by, acted_note: String(note || "").trim() || void 0, updated: now });
 
 // src/core/projects.js
 var COLUMNS = [
@@ -4130,8 +4222,37 @@ The owner answers on the board; read it later with \`answers\`.`);
       }
       const qs = records.filter((r) => r.type === "pin" && r.kind === "question" && (!b2 || r.board === b2.id) && (!a.open || isOpenQuestion(r)));
       if (a.json) return json(qs);
-      print(qs.length ? qs.map((q2) => `- ${q2.answer ? "\u2713" : "?"} ${String(q2.body || "").split("\n")[0].slice(0, 140)}${q2.answer ? ` \u2192 ${q2.answer}${q2.answer_note ? `: ${q2.answer_note}` : ""}` : " \u2014 waiting"}${q2.ask ? ` \xB7 ask ${q2.ask}` : ""}  (${q2.id}, board ${q2.board})`).join("\n") : "No questions.");
+      print(qs.length ? qs.map((q2) => `- ${q2.answer ? "\u2713" : "?"} ${String(q2.body || "").split("\n")[0].slice(0, 140)}${q2.answer ? ` \u2192 ${q2.answer}${q2.answer_note ? `: ${q2.answer_note}` : ""}` : " \u2014 waiting"}${q2.acted ? ` \xB7 done by ${q2.acted_by || "someone"}${q2.acted_note ? `: ${q2.acted_note}` : ""}` : ""}${q2.ask ? ` \xB7 ask ${q2.ask}` : ""}  (${q2.id}, board ${q2.board})`).join("\n") : "No questions.");
       return qs;
+    }
+    case "desk": {
+      const d = boardDesk(records);
+      if (a.json) return json(d);
+      const line2 = (it, extra = "") => `- ${it.text}${extra}  (${it.id}, board ${it.boardTitle})`;
+      print([
+        d.open.length ? `Waiting for the owner's answer (${d.open.length}):
+${d.open.map((q2) => line2(q2)).join("\n")}` : "No questions waiting for the owner.",
+        d.undone.length ? `Answered, not acted on (${d.undone.length}):
+${d.undone.map((u) => line2(u, ` \u2192 ${u.answer}. ${u.why}`)).join("\n")}` : "Every answer has been acted on.",
+        d.parked ? `${d.parked} answered "later".` : ""
+      ].filter(Boolean).join("\n\n"));
+      return d;
+    }
+    case "acted": {
+      const q2 = records.find((r) => r.id === str(rest[0]) && r.type === "pin" && r.kind === "question" && !r.deleted);
+      if (!q2) {
+        print(`No question card ${rest[0] || ""}. Find one with \`desk\` or \`answers\`.`);
+        return null;
+      }
+      if (!q2.answer) {
+        print("That question has no answer yet; only the owner answers, on the board.");
+        return null;
+      }
+      const note = str(a.note) || str(rest.slice(1).join(" "));
+      const rec = { ...q2, ...actedPatch({ now, by: str(a.by) || AUTHOR, note }) };
+      save(root, rec);
+      print(`Marked done: ${String(q2.body || "").split("\n")[0].slice(0, 100)} \u2192 ${q2.answer}${note ? ` (${note})` : ""}  (${q2.id})`);
+      return rec;
     }
     case "atlas": {
       const { index, error, file } = loadAtlas(root, str(a["atlas-dir"]));
@@ -4375,7 +4496,7 @@ Boards:    boards \xB7 board <id | words> \xB7 curate <board>
            connect <board> <pin> <pin> [--label \u2026]
            arrow <board> <from pin> <to pin> [--label \u2026] [--head end|both|none] [--dashed]   (a diagram line, not red string)
            pin <board> --kind diagram --title \u2026 (--text \u2026 | --file <mermaid>) \xB7 explode <diagram pin>
-           ask <board> "<question>" [--options "Yes|No"] [--on <pin>] \xB7 answers [board] [--open]
+           ask <board> "<question>" [--options "Yes|No"] [--on <pin>] \xB7 answers [board] [--open] \xB7 desk \xB7 acted <pin> [--note \u2026]
 Projects:  new-board <title> --repos owner/name[,owner/name] [--review-drafts] \xB7 sync-prs <board> [--from prs.json] \xB7 plan <board> "<what>"
 Game board: new-board <title> --game \xB7 pin <game board> \u2026 [--author "<who>"] \xB7 pin-edit <pin> [--title \u2026] [--text \u2026] \xB7 unpin <pin>
            (agents may edit and remove agents' pins on a game board only; never the owner's)

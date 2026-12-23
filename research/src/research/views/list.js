@@ -18,6 +18,7 @@ import { sourceCard, moveSource, addSheet, homesFor, fileTo } from "../ui.js";
 import { mountDonut } from "../donut.js";
 import { libraryState, marginaliaLines, seedOf } from "../../core/companions.js";
 import { mountCompanion } from "../../ui/companion.js";
+import { mountDesk, lastSeen } from "../desk.js";
 import { boardsBySource, depositItems, depositGroups, depositFacets, depositProgress, VIEWS, ORDERS } from "../../core/deposit-sort.js";
 import { triage, moveMany, tagMany, fileMany, fileOne, sortedCount } from "../deposit-triage.js";
 import { libraryItems, libraryGroups, libraryFacets, LIB_SORTS, LIB_GROUPS } from "../../core/library-sort.js";
@@ -67,18 +68,22 @@ export async function mount(el, ctx, route, ui) {
   // Deposit and the Library, with a finder that searches everything you've kept.
   ui.wide?.(true);
   el.innerHTML = `<div class="research-split"><div class="research-main">${mode === "inbox" ? "<div data-donut-dock></div>" : ""}<div data-list></div></div>
-    <aside class="research-aside" aria-label="Marginalia"><div data-companion-box></div><div data-seek></div></aside></div>`;
+    <aside class="research-aside" aria-label="Marginalia"><div data-companion-box></div><div data-desk></div><div data-seek></div></aside></div>`;
   if (mode === "inbox") mountDonut(el.querySelector("[data-donut-dock]"), ctx);
   const listEl = el.querySelector("[data-list]");
   mountSeek(el.querySelector("[data-seek]"), ctx);
 
-  // Marginalia: the library's state from templates (no AI), redrawn only when it changes.
+  // Marginalia: the library's state from templates (no AI), redrawn only when it changes. Her desk
+  // (src/research/desk.js) sits under her: the boards' questions waiting for your answer and answers
+  // nobody has acted on, each a link to its card. "New" means it arrived since you last looked here.
   let said = "";
+  let desk = null;
+  const seen = lastSeen(ctx.now());
   const companion = () => {
     const box = el.querySelector("[data-companion-box]");
     if (!box) return;
     const now = ctx.now();
-    const lines = marginaliaLines(libraryState([...ctx.sources(), ...ctx.store.all("board"), ...ctx.store.all("string")], { now }),
+    const lines = marginaliaLines({ ...libraryState([...ctx.sources(), ...ctx.store.all("board"), ...ctx.store.all("string")], { now }), desk },
       { chattiness: ctx.settings().companion?.chattiness, seed: seedOf(now.slice(0, 10)) });
     const key = JSON.stringify([lines, ctx.settings().companion || {}]);
     if (key === said) return;
@@ -201,8 +206,11 @@ export async function mount(el, ctx, route, ui) {
     return html`${bar}<div class="lib-list${lib.compact ? " lib-compact" : ""}">${list}</div>`;
   }
 
+  // The desk's every redraw (store changes, a live check of the repos) also refreshes Marginalia's lines.
+  const drawDesk = mountDesk(el.querySelector("[data-desk]"), ctx, { seen, onDesk: (d) => { desk = d; companion(); }, cleanup: ui.cleanup });
+
   function render() {
-    companion();
+    drawDesk();
     const all = ctx.sources();
     let body;
     if (mode === "inbox") {
