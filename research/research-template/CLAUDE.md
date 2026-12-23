@@ -61,6 +61,12 @@ are one line per item; open a single board or piece only when it's relevant.
     `answers [board] [--open]`. A question about one note goes on that note with `--on <pin>`; it moves with it.
     Never write an answer yourself and never change a card the owner answered;
     if you need to ask again, pin a new card.
+  - **Say when you've acted on an answer.** The owner's Deposit shows Marginalia's desk: the questions
+    waiting for them, and every answer nobody has acted on yet. A PR merged or closed, a note removed (for
+    "Remove this?") or turned yellow or green (for "Build this?" / "Greenlight this?") clears itself; anything
+    else stays until it's marked. When you've done what an answer asked, run
+    `acted <question pin> --note "what you did" --by <your name>`. It never touches the answer. `desk` shows
+    the same list from the files.
   - **Project boards** are boards tied to repos (`new-board "<title>" --repos owner/name`), in four columns:
     Planned, In progress, Needs you, Done. `sync-prs <board>` puts each pull request in its column and asks the
     owner "Review #n?" (Approve / Changes needed / Later) on what's ready. `plan <board> "<what>"` adds a Planned

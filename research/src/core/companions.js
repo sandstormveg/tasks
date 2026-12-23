@@ -96,7 +96,8 @@ export function libraryState(records, { now = "" } = {}) {
 }
 
 /**
- * Marginalia's greeting: lines of { text, href? } — the library's state, a gap worth
+ * Marginalia's greeting: lines of { text, href? } — the library's state, the boards' questions
+ * waiting for you and answers nobody has acted on (st.desk, from core/desk.js), a gap worth
  * looking at, what to read next. Quiet: 1 line; normal: up to 3; chatty: up to 4.
  */
 export function marginaliaLines(st, { chattiness = "normal", seed = 0 } = {}) {
@@ -106,6 +107,21 @@ export function marginaliaLines(st, { chattiness = "normal", seed = 0 } = {}) {
   else if (st.newToday) lines.push({ text: `${opener} ${N(st.newToday, "new arrival")} today.` });
   else if (st.deposit) lines.push({ text: `${opener} ${N(st.deposit, "thing")} in the Deposit, waiting to be shelved.` });
   else lines.push({ text: `${opener} ${pick(["Everything is shelved. A rare and suspicious calm.", `${N(st.total, "source")} catalogued, nothing waiting at the door.`, "The Deposit is empty. I dusted it anyway."], seed >> 3)}` });
+
+  // The boards' question cards come before Marginalia's own errands: they're yours to answer.
+  const desk = st.desk;
+  let ask = null;
+  if (desk?.open?.length) {
+    const fresh = desk.open.filter((q) => q.fresh);
+    const list = fresh.length ? fresh : desk.open;
+    const where = new Set(list.map((q) => q.board)).size === 1 ? ` on “${cut(list[0].boardTitle, 40)}”` : `, across ${new Set(list.map((q) => q.board)).size} boards`;
+    ask = { text: fresh.length ? `${N(fresh.length, "new question")} for you${where}.` : `${N(list.length, "question")} waiting for your answer${where}.`, href: list[0].href };
+    lines.push(ask);
+  }
+  if (desk?.undone?.length) {
+    const n = desk.undone.length;
+    lines.push({ text: `${N(n, "answer")} of yours ${n === 1 ? "hasn't" : "haven't"} been acted on yet.`, href: desk.undone[0].href });
+  }
 
   if (st.answered) lines.push({ text: st.answered.count === 1 ? `I've left notes in the margins of “${cut(st.answered.title)}”, as you asked.` : `I've written in the margins of ${N(st.answered.count, "source")} you asked about.`, href: `#/source/${st.answered.id}` });
   else if (st.waiting) lines.push({ text: `${N(st.waiting, "question")} on my desk. I'll take ${st.waiting === 1 ? "it" : "them"} up on my next round.` });
@@ -117,6 +133,8 @@ export function marginaliaLines(st, { chattiness = "normal", seed = 0 } = {}) {
     if (st.surprised) lines.push({ text: `You marked “${cut(st.surprised.title, 40)}” as surprising.`, href: `#/source/${st.surprised.id}` });
     else lines.push({ text: pick(["A contradiction is just two truths that haven't met properly.", "I never pretend to know. I only pretend to be patient.", "Every margin is an invitation.", "Ink-stained fingers are a sign of good company."], seed >> 5) });
   }
+  // Quiet still says when a question is waiting for you: that line replaces the greeting.
+  if (chattiness === "quiet" && ask) return [ask];
   return limit(lines, chattiness);
 }
 

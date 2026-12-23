@@ -2304,6 +2304,17 @@ No</textarea></label>
   renderStyle();
   migrateMarkup();
   vp.focus({ preventScroll: true });
-  // Opened from a deposit or a curator link: #/board/<id>?focus=<pin>
-  if (route.query.focus) requestAnimationFrame(() => { const p = pinById(route.query.focus); if (p) { select(p.id); fit(boundsOf([p]), { pad: 120, maxZ: 1.2 }); } });
+  // Opened from a deposit, a curator link or Marginalia's desk: #/board/<id>?focus=<pin>. A pin inside
+  // a folded frame (a question card, say) opens the frames around it first, as a tap on ▸ would.
+  if (route.query.focus) requestAnimationFrame(async () => {
+    const id = route.query.focus;
+    const hidden = (parts.hidden || []).find((q) => q.id === id);
+    if (hidden) {
+      for (const f of framesOf(hidden, allPins()).filter((x) => x.collapsed)) await savePin(f, { collapsed: undefined });
+      load();
+      renderAll();
+    }
+    const p = pinById(id);
+    if (p) { select(p.id); fit(boundsOf([p]), { pad: 120, maxZ: 1.2 }); }
+  });
 }
