@@ -134,24 +134,6 @@
       "parentId": "go-to-kmart-mxlluxtj"
     },
     {
-      "id": "book-dentist-mwsrcapx",
-      "title": "Book dentist",
-      "category": "Support",
-      "created": "2026-11-23",
-      "notes": "",
-      "assist": false,
-      "parentId": "research-private-health-for-dentist-mxmxkx25",
-      "noteItems": [
-        {
-          "id": "n-mxpi858csbhl",
-          "text": "Can book dentist with bupa from 17 Feb 2027",
-          "done": false,
-          "created": "2026-12-16T02:21:34.716Z",
-          "updated": "2026-12-16T02:21:34.716Z"
-        }
-      ]
-    },
-    {
       "id": "buy-more-coffee-zfq5",
       "title": "coffee subscription",
       "category": "Shopping 🛍️",
@@ -284,6 +266,24 @@
       "created": "2026-12-14",
       "notes": "",
       "assist": false
+    },
+    {
+      "id": "book-dentist-mwsrcapx",
+      "title": "Book dentist",
+      "category": "Support",
+      "created": "2026-11-23",
+      "notes": "",
+      "assist": false,
+      "parentId": "research-private-health-for-dentist-mxmxkx25",
+      "noteItems": [
+        {
+          "id": "n-mxpi858csbhl",
+          "text": "Can book dentist with bupa from 17 Feb 2027",
+          "done": false,
+          "created": "2026-12-16T02:21:34.716Z",
+          "updated": "2026-12-16T02:21:34.716Z"
+        }
+      ]
     },
     {
       "id": "tennis-mukrwp5p",
