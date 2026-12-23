@@ -28,6 +28,7 @@ import { renderMarkdown, renderInline, stripHeadingPrefix } from "../../core/mar
 import { cardFace, cardPage, addEntry, wireCardArt } from "../cards.js";
 import { stringsBlock, wireStringsBlock } from "../string-settings.js";
 import { saveImages, pickImages, imageOf, imagePinSize, imagesFrom } from "../images.js";
+import { tidyFrame } from "../tidy.js";
 import { formatted } from "../../ui/textformat.js";
 import { previewUrlOf, isWebUrl } from "../../core/preview.js";
 import { SIZES, COLOURS, PIN_FONTS, PIN_ALIGNS, PIN_BASE_PX, PIN_MIN_PX, PIN_MAX_PX, PIN_PRESET_PX, pinTextPx, cleanPinStyle, migratePinMarkup } from "../../core/textformat.js";
@@ -750,6 +751,7 @@ export async function mount(el, ctx, route, ui) {
       ${p.kind === "card" ? html`<button class="btn small" data-sel="open">${raw(icon("external"))}Open</button>` : html`<button class="btn small" data-sel="zoom">${raw(icon("search"))}Zoom</button>`}
       ${p.kind !== "card" && p.kind !== "source" ? html`<button class="btn small" data-sel="edit">${raw(icon("edit"))}Edit</button>` : ""}
       ${p.kind === "diagram" ? html`<button class="btn small" data-sel="explode" title="Turn this diagram into notes and arrows you can move">Explode</button>` : ""}
+      ${p.kind === "frame" && !p.collapsed ? html`<button class="btn small" data-sel="tidy" title="Move its cards to the top and fit the frame round them">Tidy</button>` : ""}
       ${p.kind === "frame" ? html`<button class="btn small" data-sel="collapse" title="Write the notes and arrows in this frame as a Mermaid diagram">To diagram</button>` : ""}
       ${p.kind !== "frame" ? html`<button class="btn small ${connectFrom ? "primary" : ""}" data-sel="connect">〰 Connect</button>` : ""}
       <button class="btn icon small danger" data-sel="delete" aria-label="Remove from board">${raw(icon("trash"))}</button>`);
@@ -1528,6 +1530,46 @@ export async function mount(el, ctx, route, ui) {
     history.cut();
   }
 
+  // Tidy a frame: its cards packed at the top, the frame fitted round them (src/core/arrange.js).
+  // "Keep tidy" on a frame does it again whenever something in it changes, on any device.
+  function tidyPlan(f) {
+    const pins = allPins();
+    const kids = pins.filter((c) => c.id !== f.id && framesOf(c, pins)[0]?.id === f.id);
+    const { moves, size } = tidyFrame(f, kids);
+    const out = new Map();
+    for (const [id, to] of Object.entries(moves)) {
+      const q = pinById(id);
+      out.set(id, { ...q, ...to });
+      if (q.kind === "frame") {
+        for (const c of pins) {
+          if (c.id === q.id || moves[c.id] || !framesOf(c, pins).some((g) => g.id === q.id)) continue;
+          out.set(c.id, { ...c, x: c.x + to.x - q.x, y: c.y + to.y - q.y });
+        }
+      }
+    }
+    if (size) out.set(f.id, { ...(out.get(f.id) || f), ...size });
+    return [...out.values()];
+  }
+  async function tidy(id, { quiet = false } = {}) {
+    const f = pinById(id);
+    if (!f || f.kind !== "frame" || f.collapsed) return;
+    const recs = tidyPlan(f);
+    if (!recs.length) { if (!quiet) toast("Already tidy", { timeout: 1500 }); return; }
+    const t = now();
+    history.cut();
+    await st.putMany(recs.map((q) => ({ ...(ctx.store.get(q.id) || q), x: q.x, y: q.y, w: q.w, h: q.h, updated: t })));
+    history.cut();
+  }
+  let tidyTimer = 0;
+  function keepTidySoon() {
+    clearTimeout(tidyTimer);
+    tidyTimer = setTimeout(async () => {
+      if (gesture || inlineEditId || document.querySelector("dialog[open]")) return keepTidySoon();
+      for (const f of allPins().filter((p) => p.kind === "frame" && p.tidy && !p.collapsed)) await tidy(f.id, { quiet: true });
+    }, 700);
+  }
+  ui.cleanup(() => clearTimeout(tidyTimer));
+
   async function removeString(id) {
     const s = parts.strings.find((x) => x.id === id);
     if (!s) return;
@@ -1604,12 +1646,14 @@ export async function mount(el, ctx, route, ui) {
         <div class="row wrap"><label class="field grow"><span>Domain</span><input class="input" data-a="domain" value="${a.domain || ""}" placeholder="e.g. psychology" autocomplete="off"></label>
         <label class="field grow"><span>Perspective</span><input class="input" data-a="perspective" value="${a.perspective || ""}" placeholder="e.g. clinical" autocomplete="off"></label></div>
         <div class="row wrap"><label class="field grow"><span>Scale</span><input class="input" data-a="scale" value="${a.scale || ""}" placeholder="e.g. individual" autocomplete="off"></label>
-        <label class="field grow"><span>Time</span><input class="input" data-a="time" value="${a.time || ""}" placeholder="e.g. 2020s" autocomplete="off"></label></div>`,
+        <label class="field grow"><span>Time</span><input class="input" data-a="time" value="${a.time || ""}" placeholder="e.g. 2020s" autocomplete="off"></label></div>
+        <label class="row" style="gap:8px"><input type="checkbox" data-tidy ${p.tidy ? "checked" : ""}><span>Keep tidy: cards move to the top and the frame fits them, whenever something changes</span></label>`,
       foot: html`<button class="btn" data-close>Cancel</button><button class="btn primary" data-ok>Save</button>`,
-      setup: (d, close) => d.querySelector("[data-ok]").addEventListener("click", () => close({ title: d.querySelector("[data-t]").value, address: Object.fromEntries([...d.querySelectorAll("[data-a]")].map((i) => [i.dataset.a, i.value.trim()]).filter(([, v]) => v)) })),
+      setup: (d, close) => d.querySelector("[data-ok]").addEventListener("click", () => close({ title: d.querySelector("[data-t]").value, address: Object.fromEntries([...d.querySelectorAll("[data-a]")].map((i) => [i.dataset.a, i.value.trim()]).filter(([, v]) => v)), tidy: d.querySelector("[data-tidy]").checked })),
     });
     if (!res) return;
-    await savePin(p, { title: res.title.trim() || undefined, address: Object.keys(res.address).length ? res.address : undefined });
+    await savePin(p, { title: res.title.trim() || undefined, address: Object.keys(res.address).length ? res.address : undefined, tidy: res.tidy || undefined });
+    if (res.tidy) tidy(p.id, { quiet: true });
   }
 
   async function openString(id) {
@@ -2169,6 +2213,7 @@ export async function mount(el, ctx, route, ui) {
     if (a === "align") alignSelection(b.dataset.how);
     if (a === "explode") explodeDiagram(selected);
     if (a === "collapse") collapseFrame(selected);
+    if (a === "tidy") tidy(selected);
   });
   // ---- folding frames: ▾ closes a frame to its title bar (what's inside isn't drawn), ▸ opens it.
   // Saved on the frame, so it stays folded on every device until you open it.
@@ -2246,6 +2291,7 @@ No</textarea></label>
     load();
     renderAll();
     renderStyle();
+    if (parts.pins.some((p) => p.kind === "frame" && p.tidy)) keepTidySoon();
   });
   const ro = new ResizeObserver(() => { vpBox = null; positionSelection(); }); // a resized viewport also forgets its cached box
   ro.observe(vp);
