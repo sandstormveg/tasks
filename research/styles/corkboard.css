@@ -505,6 +505,22 @@ body.board-mode .content { max-width: none; padding: 0; }
 .q-note { font-size: 13px; white-space: pre-line; }
 .q-foot { font-size: 11px; color: #5b4e40; }
 .q-change { font: inherit; text-decoration: underline; background: none; border: 0; padding: 0; color: inherit; cursor: pointer; }
+/* Text fitted to its card: the small print shrinks with the words (never grows past its usual size), nothing
+   is cut to a few lines, and the links take their own line instead of lying over the text. */
+.pin.fitted { --fs: min(1, var(--ps, 1)); }
+.pin.fitted :is(.pin-meta, .pv-desc, .pin-foot, .q-head) { font-size: calc(12px * var(--fs)); }
+.pin.fitted .pin-kicker { font-size: calc(10px * var(--fs)); }
+.pin.fitted .pr-head { font-size: calc(11px * var(--fs)); }
+.pin.fitted .pin-foot { position: static; margin-top: calc(4px * var(--fs)); }
+.pin.fitted :is(.pin-title, .pv-desc) { display: block; -webkit-line-clamp: none; overflow: visible; }
+.pin.pin-question.fitted .pin-body { gap: calc(6px * var(--fs)); }
+.pin.fitted .q-text { flex-shrink: 0; overflow: visible; }
+.pin.fitted .q-badge { width: calc(20px * var(--fs)); height: calc(20px * var(--fs)); }
+.pin.fitted .q-opts { gap: calc(6px * var(--fs)); }
+.pin.fitted .q-opt { font-size: calc(13px * var(--fs)); min-height: calc(32px * var(--fs)); padding: calc(4px * var(--fs)) calc(12px * var(--fs)); }
+.pin.fitted :is(.q-ans-label, .q-foot) { font-size: calc(11px * var(--fs)); }
+.pin.fitted .q-ans b { font-size: calc(16px * var(--fs)); }
+.pin.fitted .q-note { font-size: calc(13px * var(--fs)); }
 .cork-q { background: #f2b705; color: #1d1a16; border-color: #1d1a16; font-weight: 600; }
 /* A question about a note sits on it, with a notch pointing up at the note. */
 .pin.q-about { padding-top: 8px; }

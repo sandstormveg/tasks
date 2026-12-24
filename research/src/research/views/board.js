@@ -509,7 +509,7 @@ export async function mount(el, ctx, route, ui) {
   const atlasEntries = new Map();
 
   // Frames, notes and pictures resize from their corner (a card keeps its card shape; a picture keeps its own).
-  const resizable = (p) => (p.kind === "frame" && !p.collapsed) || p.kind === "note" || p.kind === "diagram" || p.kind === "question" || p.kind === "pr" || p.kind === "quote" || p.kind === "link" || (p.kind === "source" && !!imageOf(sourcesById[p.source]));
+  const resizable = (p) => (p.kind === "frame" && !p.collapsed) || p.kind === "note" || p.kind === "diagram" || p.kind === "question" || p.kind === "pr" || p.kind === "quote" || p.kind === "link" || p.kind === "source";
   const MIN = { frame: [220, 140], note: [120, 80], diagram: [180, 120] };
 
   function renderPin(p) {
@@ -957,7 +957,7 @@ export async function mount(el, ctx, route, ui) {
       select(p.id);
       history.cut();
       // A picture keeps its own shape (its caption strip, 34 high, isn't part of it).
-      gesture = { type: "resize", id: p.id, before: structuredClone(ctx.store.get(p.id) || p), handle: gripNode.dataset.grip || "se", x0: e.clientX, y0: e.clientY, start: { x: p.x, y: p.y, w: p.w, h: p.h }, picture: p.kind === "source" };
+      gesture = { type: "resize", id: p.id, before: structuredClone(ctx.store.get(p.id) || p), handle: gripNode.dataset.grip || "se", x0: e.clientX, y0: e.clientY, start: { x: p.x, y: p.y, w: p.w, h: p.h }, picture: p.kind === "source" && !!imageOf(sourcesById[p.source]) };
       vp.classList.add("resizing");
       vp.style.setProperty("--resize-cursor", getComputedStyle(gripNode).cursor);
       return;
@@ -1955,9 +1955,12 @@ export async function mount(el, ctx, route, ui) {
   // ---- text size: fixed (a preset or any px) or fitted to the card
   // Auto-size is a fit-to-box search: the largest size whose text still fits the card, between
   // FIT_MIN and PIN_MAX_PX, redone when the card's size or words change (and live while resizing).
-  const FIT_MIN = 9;
+  const FIT_MIN = 1;
   const FIT_KINDS = new Set(["note", "quote", "link", "source"]);
+  // Questions and pull requests have no Aa of their own: with Auto-size on, their words only ever shrink to fit.
+  const SHRINK_KINDS = new Set(["question", "pr"]);
   const autoFit = (p) => {
+    if (SHRINK_KINDS.has(p?.kind)) return !!ctx.settings().corkAutoFit;
     if (!styleable(p) || !FIT_KINDS.has(p.kind)) return false;
     const fit = cleanPinStyle(p.style)?.fit;
     return fit === "auto" || (fit !== "fixed" && !!ctx.settings().corkAutoFit);
@@ -1974,19 +1977,31 @@ export async function mount(el, ctx, route, ui) {
       return;
     }
     node.classList.add("fitted");
-    const key = `${p.w}x${p.h}|${body.innerHTML}`;
+    // Everything that changes how much room the words take: the box, the board's theme, the pin's own font, the words.
+    const key = `${p.w}x${p.h}|${node.closest(".t-studio") ? "studio" : "cork"}|${styleClasses(p)}|${body.innerHTML}`;
     if (node._fit?.key === key) { node.style.setProperty("--ps", node._fit.ps.toFixed(4)); return; }
     const fits = (px) => {
       node.style.setProperty("--ps", (px / PIN_BASE_PX).toFixed(4));
       return body.scrollHeight <= body.clientHeight + 1 && body.scrollWidth <= body.clientWidth + 1;
     };
-    let lo = FIT_MIN, hi = PIN_MAX_PX;
-    if (!fits(lo)) hi = lo;
+    let lo = FIT_MIN, hi = SHRINK_KINDS.has(p.kind) ? PIN_BASE_PX : PIN_MAX_PX;
+    if (fits(hi)) lo = hi;
+    else if (!fits(lo)) hi = lo;
     else while (hi - lo > 0.5) { const mid = (lo + hi) / 2; if (fits(mid)) lo = mid; else hi = mid; }
     const ps = lo / PIN_BASE_PX;
     node.style.setProperty("--ps", ps.toFixed(4));
     node._fit = { key, ps };
   }
+  // The board's fonts arrive after the first cards are drawn, and their letters are a different width from
+  // the stand-in font's. So once fonts load, every fitted card is measured again.
+  const refit = () => {
+    for (const [id, node] of pinEls) {
+      const p = node._fit && pinById(id);
+      if (p) { node._fit = null; sizeText(p, node); }
+    }
+  };
+  document.fonts?.addEventListener?.("loadingdone", refit);
+  ui.cleanup(() => document.fonts?.removeEventListener?.("loadingdone", refit));
   // The size slider shows its size on the pin as you drag, and saves when you let go.
   on(styleEl, "input", "[data-st-range]", (e, r) => {
     const p = selected && pinById(selected), node = p && pinEls.get(p.id);
