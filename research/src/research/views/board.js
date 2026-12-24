@@ -2116,6 +2116,9 @@ export async function mount(el, ctx, route, ui) {
         <label class="field"><span>What it's for</span><input class="input" data-a value="${board.about || ""}" autocomplete="off"></label>
         ${board.game ? "" : html`<label class="check"><input type="checkbox" data-primer ${board.mindprimer ? "checked" : ""}> <span>Show in MindPrimer <span class="faint">— this board can be opened from the game's scrying glass</span></span></label>`}
         <label class="check"><input type="checkbox" data-autofit ${ctx.settings().corkAutoFit ? "checked" : ""}> <span>Auto-size pin text <span class="faint">— the words grow and shrink to fit each card (a pin set to Fixed in Aa keeps its size)</span></span></label>
+        <div class="section-title" style="margin-top:14px">Theme</div>
+        <p class="small faint" style="margin:2px 0 6px">For every board on this device. Changes as you pick.</p>
+        <div class="chips" role="group" aria-label="Board theme">${[["cork", "Corkboard"], ["studio", "Studio"]].map(([value, label]) => html`<button type="button" class="chip ${themeOf() === value ? "on" : ""}" data-theme-set="${value}" aria-pressed="${themeOf() === value}">${label}</button>`)}</div>
         <div class="section-title" style="margin-top:14px">Strings</div>
         ${stringsBlock(ctx.settings())}
         <p class="small faint">Double-click the board to pin a note · right-drag to select several · Shift+right-drag to draw a frame · String to tie pins together.</p>
@@ -2124,6 +2127,12 @@ export async function mount(el, ctx, route, ui) {
       setup: (d, close) => {
         // String looks apply as you pick them (the board behind the sheet shows them straight away).
         wireStringsBlock(d, ctx, () => renderStrings());
+        on(d, "click", "[data-theme-set]", (e, b) => {
+          try { localStorage.setItem("research.board-theme", b.dataset.themeSet); } catch { toast("This browser wouldn't save the theme."); return; }
+          paintTheme();
+          for (const c of d.querySelectorAll("[data-theme-set]")) { c.classList.toggle("on", c === b); c.setAttribute("aria-pressed", String(c === b)); }
+          renderAll();   // the two looks pad cards differently, so text that fits its card is measured again
+        });
         d.querySelector("[data-ok]").addEventListener("click", () => close({ title: d.querySelector("[data-t]").value.trim(), about: d.querySelector("[data-a]").value.trim(), autofit: d.querySelector("[data-autofit]").checked, primer: d.querySelector("[data-primer]")?.checked }));
         d.querySelector("[data-del]").addEventListener("click", () => close({ del: true }));
       },
@@ -2227,10 +2236,11 @@ export async function mount(el, ctx, route, ui) {
   });
   for (const t of ["pointerdown", "dblclick"]) on(pinsEl, t, "[data-fold]", (e) => e.stopPropagation());
 
-  // ---- the look: Cork (the original) or Studio (a calm, flat canvas), per device, chosen in Settings › Corkboard.
+  // ---- the look: Cork (the original) or Studio (a calm, flat canvas), per device, chosen in Board settings or Settings › Corkboard.
   const corkEl = el.querySelector("#cork");
   const themeOf = () => { try { return localStorage.getItem("research.board-theme") === "studio" ? "studio" : "cork"; } catch { return "cork"; } };
-  corkEl.classList.toggle("t-studio", themeOf() === "studio");
+  const paintTheme = () => corkEl.classList.toggle("t-studio", themeOf() === "studio");
+  paintTheme();
 
   // ---- question cards: tap an answer; Other lets you write your own; Change takes it back.
   const pinOf = (b) => pinById(b.closest(".pin")?.dataset.id);
