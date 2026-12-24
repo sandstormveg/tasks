@@ -108,8 +108,9 @@ export const PIN_FONTS = [["", "Serif"], ["sans", "Sans"], ["type", "Typewriter"
 export const PIN_ALIGNS = [["", "Left"], ["center", "Centre"], ["right", "Right"]];
 const FONT_SET = new Set(PIN_FONTS.map(([k]) => k).filter(Boolean));
 // Pin text sizes in px: the presets are quick picks; any whole size in [PIN_MIN_PX, PIN_MAX_PX] works too.
+// Silica asked for no lower limit (24 Dec): 1 px is only there so text never disappears entirely.
 export const PIN_BASE_PX = 13;
-export const PIN_MIN_PX = 10;
+export const PIN_MIN_PX = 1;
 export const PIN_MAX_PX = 72;
 export const PIN_PRESET_PX = { small: 11, "": 13, large: 16, xl: 21 };
 /** The text size in px a pin's style asks for (a preset or a number). */
