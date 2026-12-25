@@ -1,5 +1,5 @@
 {
- "version": "e9997f359a1c",
+ "version": "255d4c20191d",
  "files": [
   "./",
   "data-template/.claude/skills/journal-steward/SKILL.md",
@@ -96,6 +96,7 @@
   "src/integrations/tasks.js",
   "src/main.js",
   "src/media/images.js",
+  "src/research/assist-tags.js",
   "src/research/atlas.js",
   "src/research/cards.js",
   "src/research/context.js",

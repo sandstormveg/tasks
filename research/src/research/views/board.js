@@ -19,6 +19,7 @@ import {
 import { parseFlowchart, layoutFlowchart, explodeSpec, toMermaid } from "../../core/diagram.js";
 import { arrange, snapBox, inMarquee, ALIGNMENTS, HANDLES, resizeBox, snapResize, nudgeDelta } from "../../core/arrange.js";
 import { createHistory } from "../../core/history.js";
+import { newId } from "../../core/ids.js";
 import { searchAtlas, refreshAtlasCard, atlasCardId, atlasRelations, spriteSvg, readable } from "../../core/atlas.js";
 import { loadAtlasIndex, loadAtlasEntry, atlasFileUrl } from "../atlas.js";
 import { checkSynthesis, curate } from "../../core/curator.js";
@@ -29,6 +30,7 @@ import { cardFace, cardPage, addEntry, wireCardArt } from "../cards.js";
 import { stringsBlock, wireStringsBlock } from "../string-settings.js";
 import { saveImages, pickImages, imageOf, imagePinSize, imagesFrom } from "../images.js";
 import { tidyFrame } from "../tidy.js";
+import { ASSIST_WHO, assistTag, assistPatch, canAssist } from "../assist-tags.js";
 import { formatted } from "../../ui/textformat.js";
 import { previewUrlOf, isWebUrl } from "../../core/preview.js";
 import { SIZES, COLOURS, PIN_FONTS, PIN_ALIGNS, PIN_BASE_PX, PIN_MIN_PX, PIN_MAX_PX, PIN_PRESET_PX, pinTextPx, cleanPinStyle, migratePinMarkup } from "../../core/textformat.js";
@@ -177,6 +179,7 @@ export async function mount(el, ctx, route, ui) {
   let flash = new Set();
   let inlineEditId = null;
   let inlineCreated = false;
+  let inlineFrom = null; // the note as it was when you opened it, in case it goes while you write
   const inlineNotesEnabled = () => { try { return localStorage.getItem("research.board-inline-notes") === "true"; } catch { return false; } };
   const pinEls = new Map();
   let strRaf = 0; // a string redraw waiting for the next frame (see queueStrings)
@@ -525,37 +528,49 @@ export async function mount(el, ctx, route, ui) {
     node.dataset.lod = lod;
     node.style.cssText = `left:${p.x}px;top:${p.y}px;width:${p.w}px;height:${p.collapsed && p.kind === "frame" ? FOLD_H : p.h}px;--tilt:${p.kind === "frame" || p.kind === "diagram" ? 0 : tiltOf(p.id)}deg`;
     if (lod === 3) node.style.setProperty("--u", (1 / cam.z).toFixed(4));
-    node.innerHTML = String(html`${p.kind !== "frame" ? html`<span class="pushpin" data-pushpin title="Drag to another pin to connect"></span>` : ""}<div class="pin-body">${pinInner(p, lod)}</div>${resizable(p) ? html`<span class="pin-grip" data-grip="se" title="Drag to resize (Shift keeps the shape, Alt from the centre)" aria-hidden="true"></span>${HANDLES.filter((k) => k !== "se").map((k) => html`<span class="pin-h h-${k}" data-grip="${k}" aria-hidden="true"></span>`)}` : ""}`);
+    // The note you're writing keeps its boxes: rebuilding them from the saved note would take your words and your cursor.
+    if (inlineEditId === p.id && node.querySelector("[data-inline-editor]")) { node._lod = lod; return; }
+    node.innerHTML = String(html`${p.kind !== "frame" ? html`<span class="pushpin" data-pushpin title="Drag to another pin to connect"></span>` : ""}<div class="pin-body">${pinInner(p, lod)}</div>${assistChip(p)}${resizable(p) ? html`<span class="pin-grip" data-grip="se" title="Drag to resize (Shift keeps the shape, Alt from the centre)" aria-hidden="true"></span>${HANDLES.filter((k) => k !== "se").map((k) => html`<span class="pin-h h-${k}" data-grip="${k}" aria-hidden="true"></span>`)}` : ""}`);
     node._lod = lod;
     if (node.querySelector("img[data-media]")) ctx.media.hydrate(node);
     sizeText(p, node);
   }
 
+  // What you're writing is also kept on this device as you type, so closing the tab or a crash can't lose it.
+  const draftKey = `cork.draft.${boardId}`;
+  const readDraft = () => { try { return JSON.parse(localStorage.getItem(draftKey) || "null"); } catch { return null; } };
+  const dropDraft = (id) => { try { if (!id || readDraft()?.id === id) localStorage.removeItem(draftKey); } catch { /* a spare copy only */ } };
+  const inlineWords = (node) => ({
+    title: node?.querySelector("[data-inline-title]")?.value.trim() || "",
+    body: (node?.querySelector("[data-inline-body]")?.value || "").replace(/\s+$/, ""),
+  });
   function startInlineEdit(id, created = false) {
+    if (inlineEditId === id) return;
     inlineEditId = id;
     inlineCreated = created;
     const p = pinById(id);
+    inlineFrom = p ? structuredClone(live(ctx.store.get(id)) || p) : null;
     if (p) renderPin(p);
     queueMicrotask(() => pinEls.get(id)?.querySelector("[data-inline-title]")?.focus());
   }
   async function finishInlineEdit(save) {
     if (!inlineEditId) return;
     const id = inlineEditId;
-    const p = pinById(id);
+    const p = live(ctx.store.get(id));
+    const from = inlineFrom;
     const created = inlineCreated;
-    const node = pinEls.get(id);
+    const { title, body } = inlineWords(pinEls.get(id));
     inlineEditId = null;
     inlineCreated = false;
-    if (!p) return;
+    inlineFrom = null;
     if (save) {
-      const title = node?.querySelector("[data-inline-title]")?.value.trim() || "";
-      const body = (node?.querySelector("[data-inline-body]")?.value || "").replace(/\s+$/, "");
-      if (!title && !body) {
-        await st.remove(id, { reason: "empty note" });
-        return;
-      }
-      await savePin(p, { title: title || undefined, body, author: "self" });
-    } else if (created) await st.remove(id, { reason: "cancelled note" });
+      if (title || body) {
+        // Removed on another device while you wrote: your words bring it back.
+        if (p || from) await st.put({ ...(p || from), title: title || undefined, body, author: "self", updated: now() });
+      } else if (p) await st.remove(id, { reason: "empty note" });
+    } else if (created && p) await st.remove(id, { reason: "cancelled note" });
+    dropDraft(id);
+    if (!vp.isConnected) return; // you've left the board
     load();
     renderAll();
   }
@@ -563,7 +578,21 @@ export async function mount(el, ctx, route, ui) {
     if (inlineEditId && !e.target.closest("[data-inline-editor]")) finishInlineEdit(true);
   };
   document.addEventListener("pointerdown", inlineOutside, true);
-  ui.cleanup(() => document.removeEventListener("pointerdown", inlineOutside, true));
+  ui.cleanup(() => { document.removeEventListener("pointerdown", inlineOutside, true); finishInlineEdit(true); });
+  on(pinsEl, "input", "[data-inline-editor] :is(input, textarea)", () => {
+    const words = inlineWords(pinEls.get(inlineEditId));
+    try { localStorage.setItem(draftKey, JSON.stringify({ id: inlineEditId, from: inlineFrom, ...words })); } catch { /* a spare copy only */ }
+  });
+  async function rescueDraft() {
+    const d = readDraft();
+    if (!d) return;
+    const p = live(ctx.store.get(d.id)) || d.from;
+    if (p && (d.title || d.body) && (d.body !== (p.body || "") || d.title !== (p.title || ""))) {
+      await st.put({ ...p, title: d.title || undefined, body: d.body, author: "self", updated: now() });
+      toast("Saved the note you were writing when the page closed", { timeout: 6000 });
+    }
+    dropDraft();
+  }
   el.addEventListener("keydown", (e) => {
     if (!inlineEditId || !e.target.closest("[data-inline-editor]")) return;
     if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); finishInlineEdit(false); }
@@ -683,11 +712,18 @@ export async function mount(el, ctx, route, ui) {
   function renderAll() {
     curated = null;
     const live = new Set(parts.pins.map((p) => p.id));
-    for (const [id, node] of pinEls) if (!live.has(id)) { node.remove(); pinEls.delete(id); }
+    for (const [id, node] of pinEls) if (!live.has(id) && id !== inlineEditId) { node.remove(); pinEls.delete(id); }
     lifted = liftFor(selected);
     // Frames first so they sit underneath.
     const order = [...parts.pins].sort((a, b) => (a.kind === "frame") === (b.kind === "frame") ? 0 : a.kind === "frame" ? -1 : 1);
-    for (const p of order) { renderPin(p); pinsEl.appendChild(pinEls.get(p.id)); }
+    // Moving the note you're writing would drop your cursor, so the others are put before and after it instead.
+    let writing = inlineEditId && pinEls.get(inlineEditId);
+    for (const p of order) {
+      renderPin(p);
+      const node = pinEls.get(p.id);
+      if (node === writing) writing = null;
+      else pinsEl.insertBefore(node, writing || null);
+    }
     renderStrings();
     renderCuratorBadge();
     renderQuestionCount();
@@ -731,6 +767,31 @@ export async function mount(el, ctx, route, ui) {
   }
   function hideHint() { clearTimeout(hintTimer); hintEl.hidden = true; }
 
+  // The Assist tag sits on the note's bottom edge, so it never covers what's written.
+  function assistChip(p) {
+    const t = assistTag(p);
+    return t ? html`<button type="button" class="pin-assist${t.done ? " done" : ""}" data-assist title="${t.done ? "Done" : "Assist"}: ${t.name}. Tap to change">${t.done ? "✓" : "✦"} ${t.name}</button>` : "";
+  }
+  async function editAssist(id) {
+    const p = pinById(id);
+    if (!canAssist(p)) return;
+    const t = assistTag(p);
+    const choice = await sheet({
+      title: "Who is this note for?",
+      body: html`<div class="btn-row">${ASSIST_WHO.map((w) => html`<button class="btn ${t?.id === w.id ? "primary" : ""}" data-pick="${w.id}">${w.name}</button>`)}</div>
+        <p class="small muted">The note gets a tag with their name, and they are told within about 15 minutes while the PC is on.</p>`,
+      foot: t ? html`<button class="btn" data-pick="">Remove tag</button><button class="btn" data-pick="${t.done ? "open" : "done"}">${t.done ? "Not done yet" : "Mark done"}</button>` : "",
+      setup: (d, close) => { for (const b of d.querySelectorAll("[data-pick]")) b.addEventListener("click", () => close(b.dataset.pick)); },
+    });
+    if (choice === undefined) return;
+    const now2 = pinById(id);
+    const patch = now2 && assistPatch(now2, choice, now());
+    if (!patch || !Object.keys(patch).length) return;
+    history.cut();
+    await savePin(now2, patch);
+    history.cut();
+  }
+
   // ---- selection bar
   function renderSelection() {
     if (multi.size > 1) {
@@ -753,6 +814,7 @@ export async function mount(el, ctx, route, ui) {
       ${p.kind === "diagram" ? html`<button class="btn small" data-sel="explode" title="Turn this diagram into notes and arrows you can move">Explode</button>` : ""}
       ${p.kind === "frame" && !p.collapsed ? html`<button class="btn small" data-sel="tidy" title="Move its cards to the top and fit the frame round them">Tidy</button>` : ""}
       ${p.kind === "frame" ? html`<button class="btn small" data-sel="collapse" title="Write the notes and arrows in this frame as a Mermaid diagram">To diagram</button>` : ""}
+      ${canAssist(p) ? html`<button class="btn small" data-sel="assist" title="Tag this note for Joy or another helper">✦ ${assistTag(p)?.name || "For…"}</button>` : ""}
       ${p.kind !== "frame" ? html`<button class="btn small ${connectFrom ? "primary" : ""}" data-sel="connect">〰 Connect</button>` : ""}
       <button class="btn icon small danger" data-sel="delete" aria-label="Remove from board">${raw(icon("trash"))}</button>`);
     selBox = null;
@@ -862,6 +924,30 @@ export async function mount(el, ctx, route, ui) {
     await st.put(pin);
     select(pin.id);
     return pin;
+  }
+  // Ctrl+D: a copy of what's selected, a little down and to the right, left selected so you can move it. A frame
+  // brings what's in it, and arrows between copied things come too. Red string stays: each one is a connection you made.
+  async function duplicateSelection() {
+    const all = allPins();
+    const ids = new Set(selectionIds());
+    if (!ids.size) { toast("Select something to duplicate first", { timeout: 2000 }); return; }
+    const lead = [...ids];
+    for (const id of lead) if (all.find((q) => q.id === id)?.kind === "frame") for (const q of all) if (framesOf(q, all).some((f) => f.id === id)) ids.add(q.id);
+    const t = now();
+    const plain = (r) => { const { _sync, _rev, ...rest } = structuredClone(r); return { ...rest, created: t, updated: t }; };
+    const twin = new Map([...ids].map((id) => [id, newId("p", t)]));
+    const pins = [...ids].map((id) => ctx.store.get(id)).filter(Boolean).map((q) => ({
+      ...plain(q), id: twin.get(q.id), x: q.x + 24, y: q.y + 24,
+      assist_for: undefined, assist_at: undefined, assist_done: undefined, // the copy isn't a second request
+      ...(q.kind === "question" ? { answer: undefined, answer_note: undefined, answered: undefined, ask: undefined, about: twin.get(q.about) } : {}),
+    }));
+    const arrows = ctx.store.all("arrow").filter((a) => a.board === boardId && twin.has(a.from) && twin.has(a.to))
+      .map((a) => ({ ...plain(a), id: newId("a", t), from: twin.get(a.from), to: twin.get(a.to) }));
+    history.cut();
+    await st.putMany([...pins, ...arrows]);
+    history.cut();
+    selectMany(lead.map((id) => twin.get(id)));
+    vp.focus({ preventScroll: true });
   }
   async function connect(from, to) {
     if (!from || !to || from === to) return;
@@ -1313,6 +1399,8 @@ export async function mount(el, ctx, route, ui) {
     cancelAnimationFrame(edgeRaf);
     sizeEl.hidden = true;
     vp.classList.remove("dragging", "resizing");
+    // The alignment guides go the moment you let go, after a resize as well as a move.
+    if (guides.length) { guides = []; renderStrings(); }
   }
 
   // Arrow keys nudge what's selected: 1 at a time, 10 with Shift. A run of nudges is one undo.
@@ -1437,6 +1525,7 @@ export async function mount(el, ctx, route, ui) {
     const k = e.key.toLowerCase();
     if (k === "z") { e.preventDefault(); undoRedo(e.shiftKey); }
     else if (k === "y") { e.preventDefault(); undoRedo(true); }
+    else if (k === "d" && !e.shiftKey && !e.altKey) { e.preventDefault(); if (!e.repeat) duplicateSelection(); }
     else if (k === "a") { e.preventDefault(); selectMany(parts.pins.filter((q) => q.kind !== "frame").map((q) => q.id)); }
   });
 
@@ -2238,7 +2327,10 @@ export async function mount(el, ctx, route, ui) {
     if (a === "explode") explodeDiagram(selected);
     if (a === "collapse") collapseFrame(selected);
     if (a === "tidy") tidy(selected);
+    if (a === "assist") editAssist(selected);
   });
+  on(pinsEl, "click", "[data-assist]", (e, b) => { e.stopPropagation(); editAssist(b.closest(".pin")?.dataset.id); });
+  for (const t of ["pointerdown", "dblclick"]) on(pinsEl, t, "[data-assist]", (e) => e.stopPropagation());
   // ---- folding frames: ▾ closes a frame to its title bar (what's inside isn't drawn), ▸ opens it.
   // Saved on the frame, so it stays folded on every device until you open it.
   on(pinsEl, "click", "[data-fold]", async (e, b) => {
@@ -2328,6 +2420,7 @@ No</textarea></label>
   renderAll();
   renderStyle();
   migrateMarkup();
+  rescueDraft();
   vp.focus({ preventScroll: true });
   // Opened from a deposit, a curator link or Marginalia's desk: #/board/<id>?focus=<pin>. A pin inside
   // a folded frame (a question card, say) opens the frames around it first, as a tap on ▸ would.

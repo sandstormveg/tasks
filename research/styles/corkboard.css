@@ -52,6 +52,13 @@ body.board-mode .content { max-width: none; padding: 0; }
 .pushpin::after { content: ""; position: absolute; inset: -12px; } /* a bigger target for fingers */
 .pin.by-claude .pushpin { background: radial-gradient(circle at 35% 30%, #b39ddb 0 2px, #7e57c2 3px, #4527a0 9px); }
 .pin-by { position: absolute; top: 4px; right: 6px; font: 600 10px/1 var(--font-ui); color: #6a4fb3; background: #efe8ff; padding: 2px 5px; border-radius: 999px; }
+/* Assist tag: who a note is for. */
+.pin-assist {
+  position: absolute; left: 10px; bottom: -11px; z-index: 2; max-width: calc(100% - 40px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  border: 0; border-radius: 999px; padding: 5px 10px; background: #4527a0; color: #fff; font: 600 11px/1.2 var(--font-ui); cursor: pointer; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
+}
+.pin-assist.done { background: #2e6b34; }
+.pin-assist:focus-visible { outline: 3px solid #ffd166; outline-offset: 2px; }
 .pin-title { font-weight: 700; font-size: calc(15px * var(--ps, 1)); line-height: 1.25; margin-bottom: 4px; overflow-wrap: anywhere; }
 .pin-text { font-size: calc(13px * var(--ps, 1)); line-height: 1.4; white-space: pre-wrap; overflow-wrap: anywhere; color: #3d372e; }
 .pin-inline-editor { position: relative; z-index: 3; display: flex; flex-direction: column; gap: 6px; height: 100%; user-select: text; -webkit-user-select: text; }
