@@ -114,7 +114,8 @@ export function installRequestChange({ button, app, repo, token, toast }) {
     if (el === document.body) return "The whole page";
     if (el.matches(".pin-frame")) return `Frame: ${squash(el.querySelector(".frame-title")?.textContent, 80) || "untitled"}`;
     const field = el.matches(FIELD);
-    return squash(el.getAttribute("aria-label") || el.getAttribute("title") || (field ? el.getAttribute("placeholder") || el.name || el.id : el.alt || el.innerText), 160) || el.tagName.toLowerCase();
+    const hint = el.getAttribute("title");
+    return squash(el.getAttribute("aria-label") || (field ? el.getAttribute("placeholder") || hint || el.name || el.id : el.alt || el.innerText || hint), 160) || el.tagName.toLowerCase();
   };
   const path = (el) => {
     const parts = [];
