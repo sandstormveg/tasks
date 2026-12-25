@@ -61,11 +61,16 @@ body.board-mode .content { max-width: none; padding: 0; }
 .pin-assist:focus-visible { outline: 3px solid #ffd166; outline-offset: 2px; }
 .pin-title { font-weight: 700; font-size: calc(15px * var(--ps, 1)); line-height: 1.25; margin-bottom: 4px; overflow-wrap: anywhere; }
 .pin-text { font-size: calc(13px * var(--ps, 1)); line-height: 1.4; white-space: pre-wrap; overflow-wrap: anywhere; color: #3d372e; }
-.pin-inline-editor { position: relative; z-index: 3; display: flex; flex-direction: column; gap: 6px; height: 100%; user-select: text; -webkit-user-select: text; }
-.pin-inline-editor .input { flex: 0 0 auto; min-width: 0; padding: 4px 6px; font: 700 14px var(--font-write); }
-.pin-inline-editor .textarea { flex: 1 1 auto; min-height: 30px; resize: none; padding: 4px 6px; font: 13px/1.35 var(--font-write); }
-.pin-inline-editor .small { flex: 0 0 auto; font: 10px/1.2 var(--font-ui); }
-.pin-inline-editor :is(input, textarea) { user-select: text; -webkit-user-select: text; }
+/* Writing in a note looks like the note: the boxes take the look of .pin-title and .pin-text and have none of their own. */
+.pin-inline-editor { position: relative; display: flex; flex-direction: column; height: 100%; }
+.pin-inline-editor textarea {
+  display: block; width: 100%; margin: 0; padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; outline: none; resize: none;
+  font-family: inherit; font-weight: inherit; letter-spacing: inherit; cursor: text; user-select: text; -webkit-user-select: text;
+}
+.pin-inline-editor textarea:is(:focus, :focus-visible) { outline: none; box-shadow: none; border: 0; }
+.pin-inline-editor .pin-title { flex: 0 0 auto; margin-bottom: 4px; font-weight: 700; overflow: hidden; field-sizing: content; }
+.cork.t-studio .pin-inline-editor .pin-title { font-weight: 600; letter-spacing: -0.01em; }
+.pin-inline-editor .pin-text { flex: 1 1 0; min-height: 0; overflow-y: auto; scrollbar-width: thin; }
 .pin-kicker { font: 600 10px/1.2 var(--font-ui); text-transform: uppercase; letter-spacing: 0.06em; color: #8a7a62; margin-bottom: 3px; }
 .pin-meta { font: 12px/1.3 var(--font-ui); color: #7a6d5a; display: block; overflow-wrap: anywhere; }
 .pin-foot { position: absolute; bottom: 8px; left: 14px; right: 14px; font: 12px var(--font-ui); }
@@ -528,6 +533,8 @@ body.board-mode .content { max-width: none; padding: 0; }
 .pin.fitted :is(.q-ans-label, .q-foot) { font-size: calc(11px * var(--fs)); }
 .pin.fitted .q-ans b { font-size: calc(16px * var(--fs)); }
 .pin.fitted .q-note { font-size: calc(13px * var(--fs)); }
+/* A question too long for its card is drawn taller, over what's below it, so every answer can be reached. */
+.pin.grown { z-index: 2; }
 .cork-q { background: #f2b705; color: #1d1a16; border-color: #1d1a16; font-weight: 600; }
 /* A question about a note sits on it, with a notch pointing up at the note. */
 .pin.q-about { padding-top: 8px; }

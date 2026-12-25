@@ -362,10 +362,10 @@ export async function mount(el, ctx, route, ui) {
 
   // ---- rendering
   function pinInner(p, lod) {
+    // Writing looks just like the note: its own font, size and colour, and no boxes (Silica, 25 Dec). A heading shows only if it has one.
     if (p.kind === "note" && inlineEditId === p.id) return html`<div class="pin-inline-editor" data-inline-editor>
-      <input class="input" data-inline-title aria-label="Note title" placeholder="Title" value="${p.title || ""}">
-      <textarea class="textarea" data-inline-body aria-label="Note text" placeholder="Write a note…">${p.body || ""}</textarea>
-      <span class="small faint">Click outside to save · Esc to cancel · Ctrl/Cmd+Enter to save</span>
+      ${p.title ? html`<textarea class="pin-title" rows="1" data-inline-title aria-label="Note heading">${p.title}</textarea>` : ""}
+      <textarea class="pin-text" data-inline-body aria-label="Note text. Click outside to save, Escape to cancel.">${p.body || ""}</textarea>
     </div>`;
     const by = isClaude(p.author) ? html`<span class="pin-by" title="Pinned by Claude">Claude</span>` : "";
     if (p.kind === "frame") {
@@ -529,7 +529,7 @@ export async function mount(el, ctx, route, ui) {
     node.style.cssText = `left:${p.x}px;top:${p.y}px;width:${p.w}px;height:${p.collapsed && p.kind === "frame" ? FOLD_H : p.h}px;--tilt:${p.kind === "frame" || p.kind === "diagram" ? 0 : tiltOf(p.id)}deg`;
     if (lod === 3) node.style.setProperty("--u", (1 / cam.z).toFixed(4));
     // The note you're writing keeps its boxes: rebuilding them from the saved note would take your words and your cursor.
-    if (inlineEditId === p.id && node.querySelector("[data-inline-editor]")) { node._lod = lod; return; }
+    if (inlineEditId === p.id && node.querySelector("[data-inline-editor]")) { node._lod = lod; sizeText(p, node); return; }
     node.innerHTML = String(html`${p.kind !== "frame" ? html`<span class="pushpin" data-pushpin title="Drag to another pin to connect"></span>` : ""}<div class="pin-body">${pinInner(p, lod)}</div>${assistChip(p)}${resizable(p) ? html`<span class="pin-grip" data-grip="se" title="Drag to resize (Shift keeps the shape, Alt from the centre)" aria-hidden="true"></span>${HANDLES.filter((k) => k !== "se").map((k) => html`<span class="pin-h h-${k}" data-grip="${k}" aria-hidden="true"></span>`)}` : ""}`);
     node._lod = lod;
     if (node.querySelector("img[data-media]")) ctx.media.hydrate(node);
@@ -541,7 +541,7 @@ export async function mount(el, ctx, route, ui) {
   const readDraft = () => { try { return JSON.parse(localStorage.getItem(draftKey) || "null"); } catch { return null; } };
   const dropDraft = (id) => { try { if (!id || readDraft()?.id === id) localStorage.removeItem(draftKey); } catch { /* a spare copy only */ } };
   const inlineWords = (node) => ({
-    title: node?.querySelector("[data-inline-title]")?.value.trim() || "",
+    title: node?.querySelector("[data-inline-title]")?.value.replace(/\s+/g, " ").trim() || "",
     body: (node?.querySelector("[data-inline-body]")?.value || "").replace(/\s+$/, ""),
   });
   function startInlineEdit(id, created = false) {
@@ -551,7 +551,11 @@ export async function mount(el, ctx, route, ui) {
     const p = pinById(id);
     inlineFrom = p ? structuredClone(live(ctx.store.get(id)) || p) : null;
     if (p) renderPin(p);
-    queueMicrotask(() => pinEls.get(id)?.querySelector("[data-inline-title]")?.focus());
+    queueMicrotask(() => {
+      const box = pinEls.get(id)?.querySelector("[data-inline-body]");
+      box?.focus();
+      box?.setSelectionRange(box.value.length, box.value.length);
+    });
   }
   async function finishInlineEdit(save) {
     if (!inlineEditId) return;
@@ -579,8 +583,11 @@ export async function mount(el, ctx, route, ui) {
   };
   document.addEventListener("pointerdown", inlineOutside, true);
   ui.cleanup(() => { document.removeEventListener("pointerdown", inlineOutside, true); finishInlineEdit(true); });
-  on(pinsEl, "input", "[data-inline-editor] :is(input, textarea)", () => {
-    const words = inlineWords(pinEls.get(inlineEditId));
+  on(pinsEl, "input", "[data-inline-editor] textarea", () => {
+    const node = pinEls.get(inlineEditId);
+    const words = inlineWords(node);
+    const p = pinById(inlineEditId);
+    if (p) sizeText(p, node); // auto-sized words keep fitting as you type
     try { localStorage.setItem(draftKey, JSON.stringify({ id: inlineEditId, from: inlineFrom, ...words })); } catch { /* a spare copy only */ }
   });
   async function rescueDraft() {
@@ -596,6 +603,7 @@ export async function mount(el, ctx, route, ui) {
   el.addEventListener("keydown", (e) => {
     if (!inlineEditId || !e.target.closest("[data-inline-editor]")) return;
     if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); finishInlineEdit(false); }
+    else if (e.key === "Enter" && !e.isComposing && e.target.matches("[data-inline-title]") && !e.ctrlKey && !e.metaKey) { e.preventDefault(); pinEls.get(inlineEditId)?.querySelector("[data-inline-body]")?.focus(); }
     else if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); e.stopPropagation(); finishInlineEdit(true); }
   });
 
@@ -2048,7 +2056,9 @@ export async function mount(el, ctx, route, ui) {
   const FIT_KINDS = new Set(["note", "quote", "link", "source"]);
   // Questions and pull requests have no Aa of their own: with Auto-size on, their words only ever shrink to fit.
   const SHRINK_KINDS = new Set(["question", "pr"]);
+  const Q_MIN = 11; // a question's words never go smaller than this: past it the card is drawn taller instead
   const autoFit = (p) => {
+    if (p?.kind === "question") return true; // a question you can't read, or an answer you can't see, is no use (Silica, 25 Dec)
     if (SHRINK_KINDS.has(p?.kind)) return !!ctx.settings().corkAutoFit;
     if (!styleable(p) || !FIT_KINDS.has(p.kind)) return false;
     const fit = cleanPinStyle(p.style)?.fit;
@@ -2066,20 +2076,29 @@ export async function mount(el, ctx, route, ui) {
       return;
     }
     node.classList.add("fitted");
+    const writing = [...body.querySelectorAll("[data-inline-editor] textarea")]; // a writing box scrolls inside itself, so it's measured too
     // Everything that changes how much room the words take: the box, the board's theme, the pin's own font, the words.
-    const key = `${p.w}x${p.h}|${node.closest(".t-studio") ? "studio" : "cork"}|${styleClasses(p)}|${body.innerHTML}`;
-    if (node._fit?.key === key) { node.style.setProperty("--ps", node._fit.ps.toFixed(4)); return; }
+    const key = `${p.w}x${p.h}|${node.closest(".t-studio") ? "studio" : "cork"}|${styleClasses(p)}|${body.innerHTML}|${writing.map((t) => t.value).join("|")}`;
+    const tall = (h) => { if (p.kind === "question") node.style.height = `${h || p.h}px`; node.classList.toggle("grown", !!h); };
+    if (node._fit?.key === key) { node.style.setProperty("--ps", node._fit.ps.toFixed(4)); tall(node._fit.h); return; }
+    tall(0);
     const fits = (px) => {
       node.style.setProperty("--ps", (px / PIN_BASE_PX).toFixed(4));
-      return body.scrollHeight <= body.clientHeight + 1 && body.scrollWidth <= body.clientWidth + 1;
+      return body.scrollHeight <= body.clientHeight + 1 && body.scrollWidth <= body.clientWidth + 1
+        && writing.every((t) => t.scrollHeight <= t.clientHeight + 1);
     };
-    let lo = FIT_MIN, hi = SHRINK_KINDS.has(p.kind) ? PIN_BASE_PX : PIN_MAX_PX;
+    let lo = p.kind === "question" ? Q_MIN : FIT_MIN, hi = SHRINK_KINDS.has(p.kind) ? PIN_BASE_PX : PIN_MAX_PX;
+    // Writing starts at the size the note was showing, so the words don't jump; they only shrink to make room.
+    if (writing.length) hi = Math.max(lo, Math.min(hi, (node._writePs ??= node._fit?.ps || hi / PIN_BASE_PX) * PIN_BASE_PX));
+    else node._writePs = undefined;
     if (fits(hi)) lo = hi;
     else if (!fits(lo)) hi = lo;
     else while (hi - lo > 0.5) { const mid = (lo + hi) / 2; if (fits(mid)) lo = mid; else hi = mid; }
     const ps = lo / PIN_BASE_PX;
     node.style.setProperty("--ps", ps.toFixed(4));
-    node._fit = { key, ps };
+    const h = p.kind === "question" && !fits(lo) ? Math.ceil(node.offsetHeight + body.scrollHeight - body.clientHeight) : 0;
+    tall(h);
+    node._fit = { key, ps, h };
   }
   // The board's fonts arrive after the first cards are drawn, and their letters are a different width from
   // the stand-in font's. So once fonts load, every fitted card is measured again.
