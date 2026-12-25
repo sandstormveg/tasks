@@ -25,7 +25,7 @@ def page_file(name):
 files = {
     "/": page_file("index.html").replace(b"<head>", b'<head><script src="/fake-github.js"></script>', 1)
                                 .replace(b"</body>", b'<script src="/sync-test.js"></script></body>', 1),
-    "/app.js": page_file("app.js"), "/style.css": page_file("style.css"),
+    "/app.js": page_file("app.js"), "/request-change.js": (ROOT / "request-change.js").read_bytes(), "/style.css": page_file("style.css"),
     "/fake-github.js": (HERE / "fake-github.js").read_bytes(), "/sync-test.js": (HERE / "sync-test.js").read_bytes(),
 }
 log, done = [], threading.Event()
