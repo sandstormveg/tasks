@@ -15,6 +15,24 @@ export function extractYouTubeVideoId(input) {
   return null;
 }
 
+/** The video a web address opens, or null. Only YouTube's own addresses: another site can have "v=" in a link too. */
+export function videoIdOfUrl(url) {
+  let u;
+  try { u = new URL(String(url)); } catch { return null; }
+  if (!/^https?:$/.test(u.protocol) || !/^(?:(?:www|m|music)\.)?(?:youtube(?:-nocookie)?\.com|youtu\.be)$/i.test(u.hostname)) return null;
+  return extractYouTubeVideoId(u.href.replace(/^https?:\/\/(?:music|m)\./, "https://www."));
+}
+
+/** What YouTube itself says a public video is called. Only the video's address is sent. {} when it can't be reached. */
+export async function fetchVideoDetails(id, fetcher = globalThis.fetch) {
+  try {
+    const r = await fetcher(`https://www.youtube.com/oembed?url=${encodeURIComponent(`https://www.youtube.com/watch?v=${id}`)}&format=json`);
+    if (!r.ok) return {};
+    const d = await r.json();
+    return { title: String(d.title || ""), author: String(d.author_name || ""), thumbnail: String(d.thumbnail_url || "") };
+  } catch { return {}; }
+}
+
 export function getYouTubeThumbnail(videoId) {
   return {
     maxres: `https://img.youtube.com/vi/${videoId}/maxresdefault.jpg`,

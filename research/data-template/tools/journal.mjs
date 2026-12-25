@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Living Journal steward tool — bundled from sandstormveg/Journal_system (tools/journal.mjs). inputs:007502c3ebefcfea
+// Living Journal steward tool — bundled from sandstormveg/Journal_system (tools/journal.mjs). inputs:18224f91364f2a10
 // Do not edit here; rebuild with `npm run bundle-cli` in the app repository.
 
 // tools/journal.mjs

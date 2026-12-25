@@ -8,7 +8,7 @@
 import { html, raw, on, toast, confirmSheet } from "../../ui/dom.js";
 import { icon } from "../../ui/icons.js";
 import { makeSource, findDuplicate, normalizeUrl } from "../../core/sources.js";
-import { extractYouTubeVideoId, getYouTubeThumbnail, searchTranscript } from "../../core/youtube.js";
+import { extractYouTubeVideoId, fetchVideoDetails as metadata, getYouTubeThumbnail, searchTranscript } from "../../core/youtube.js";
 import { buildVideoContext } from "../../core/context.js";
 import { summarizeVideo, chatAboutVideo } from "../video-ai.js";
 import { fillEmptyVideoMetadata, videoArchiveRoute } from "../video-routing.js";
@@ -25,16 +25,6 @@ const videos = (ctx) => ctx.sources().filter((s) => s.kind === "video" && extrac
 // Videos added from the list whose transcript and summary still need fetching.
 // Module-level because adding navigates into a fresh mount of this view.
 const pendingAdd = new Set();
-
-async function metadata(id) {
-  try {
-    const u = "https://www.youtube.com/oembed?url=" + encodeURIComponent("https://www.youtube.com/watch?v=" + id) + "&format=json";
-    const r = await fetch(u);
-    if (!r.ok) return {};
-    const d = await r.json();
-    return { title: d.title || "", author: d.author_name || "", thumbnail: d.thumbnail_url || "" };
-  } catch { return {}; }
-}
 
 // Pure markup helpers let the html renderer keep child markup raw while escaping
 // every title, transcript line, insight and reply exactly once.

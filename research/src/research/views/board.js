@@ -32,10 +32,13 @@ import { saveImages, pickImages, imageOf, imagePinSize, imagesFrom } from "../im
 import { tidyFrame } from "../tidy.js";
 import { ASSIST_WHO, assistTag, assistPatch, canAssist } from "../assist-tags.js";
 import { formatted } from "../../ui/textformat.js";
-import { previewUrlOf, isWebUrl } from "../../core/preview.js";
+import { previewUrlOf, isWebUrl, cleanPreview } from "../../core/preview.js";
+import { videoIdOfUrl, getYouTubeThumbnail, fetchVideoDetails } from "../../core/youtube.js";
+import { videoArchiveRoute } from "../video-routing.js";
 import { SIZES, COLOURS, PIN_FONTS, PIN_ALIGNS, PIN_BASE_PX, PIN_MIN_PX, PIN_MAX_PX, PIN_PRESET_PX, pinTextPx, cleanPinStyle, migratePinMarkup } from "../../core/textformat.js";
 
 const MIN_Z = 0.08;
+const VIDEO_SIZE = { w: 260, h: 216 }; // room for a wide picture and two lines of name
 const MAX_Z = 6;
 // How much a pin shows, from its size on screen: 0 a label, 1–2 the pin, 3 its page — reached at 480px
 // (where an opened card lands on a laptop, fitted to the screen's height), or once it fills most of a phone's width.
@@ -400,6 +403,8 @@ export async function mount(el, ctx, route, ui) {
       return html`${by}<img class="pin-img" draggable="false" data-media="${lod >= 2 ? m.path : m.thumb || m.path}" data-fallback="${m.path}" alt="${s.title || ""}">
         <div class="pin-caption">${s.title || p.title || "Picture"}${lod >= 2 ? html` · <a href="#/source/${p.source}" class="pin-open">Open</a>` : ""}</div>`;
     }
+    const video = videoOf(p);
+    if (video) return videoInner(p, lod, by, video);
     if (p.kind === "source") {
       const s = sourcesById[p.source];
       const spv = previewOf(p);
@@ -485,6 +490,35 @@ export async function mount(el, ctx, route, ui) {
     const pv = s ? s.preview : p.preview;
     if (!pv || typeof pv !== "object" || !(pv.title || pv.description || pv.image)) return null;
     return pv.url === (s ? s.url : previewUrlOf(p)) ? pv : null;
+  }
+  // A YouTube link, or a video from the archive, shows the video's own picture, as YouTube does. The picture comes
+  // straight from YouTube each time (like in the Video archive), so nothing has to be saved first.
+  function videoOf(p) { return p.kind === "link" ? videoIdOfUrl(p.url) : p.kind === "source" ? videoIdOfUrl(sourcesById[p.source]?.url) : null; }
+  function videoInner(p, lod, by, id) {
+    const s = p.kind === "source" ? sourcesById[p.source] : null;
+    const url = s ? s.url : p.url;
+    const pv = previewOf(p);
+    const words = s ? s.why || p.body : p.body;
+    const inArchive = s && videoArchiveRoute(s);
+    const play = inArchive ? html`<a class="vid-play" href="${inArchive}" title="Open in your video archive" aria-label="Open in your video archive"></a>`
+      : html`<a class="vid-play" href="${url}" target="_blank" rel="noopener noreferrer" title="Watch on YouTube" aria-label="Watch on YouTube"></a>`;
+    return html`${by}<div class="vid-pic"><img draggable="false" src="${getYouTubeThumbnail(id).high}" alt="">${play}</div>
+      <div class="pin-title">${p.title || s?.title || pv?.title || url}</div>
+      ${lod >= 1 && words ? html`<div class="pin-text">${formatted(words)}</div>` : ""}`;
+  }
+  // A pasted video link has no name yet. YouTube is asked once, and the name is kept in the pin's preview: never in
+  // its title, which is yours to write.
+  const namesAsked = new Set();
+  async function nameVideos(pins) {
+    const want = pins.filter((p) => p.kind === "link" && !p.title && !previewOf(p) && videoOf(p) && !namesAsked.has(p.id)).slice(0, 40);
+    for (const p of want) namesAsked.add(p.id);
+    const named = await Promise.all(want.map(async (p) => {
+      const { title } = await fetchVideoDetails(videoOf(p));
+      const now = title && live(ctx.store.get(p.id));
+      return now && now.url === p.url && !now.preview ? { ...now, preview: cleanPreview({ url: p.url, title, site: "YouTube" }) } : null;
+    }));
+    const done = named.filter(Boolean);
+    if (done.length && vp.isConnected) { await ctx.store.putMany(done); load(); renderAll(); }
   }
   function pvIcon(pv) { return pv.icon ? html`<img class="pv-icon" draggable="false" data-media="${pv.icon}" alt="">` : ""; }
   function pvSite(pv) { return html`<div class="pin-kicker pv-site">${pvIcon(pv)}<span>${pv.site || "Link"}</span></div>`; }
@@ -924,11 +958,11 @@ export async function mount(el, ctx, route, ui) {
     await st.put({ ...cur, ...patch, updated: now() }, undefined, before);
   }
   async function addPin(fields, { near = null, at = null } = {}) {
-    const size = defaultSize(fields.kind);
+    const size = { ...defaultSize(fields.kind), ...(videoIdOfUrl(fields.url) ? VIDEO_SIZE : {}) };
     const anchor = near ? pinById(near) : null;
     const c = viewCenter();
     const spot = at ? { x: at.x - size.w / 2, y: at.y - size.h / 2 } : anchor ? placeNear(parts.pins, { anchor, ...size }) : placeNear(parts.pins.filter((p) => Math.abs(p.x - c.x) < 1200 && Math.abs(p.y - c.y) < 900), { anchor: { x: c.x - size.w / 2, y: c.y - size.h / 2, ...size }, ...size });
-    const pin = makePin({ board: boardId, ...spot, ...fields }, { now: now() });
+    const pin = makePin({ board: boardId, ...spot, ...size, ...fields }, { now: now() });
     await st.put(pin);
     select(pin.id);
     return pin;
@@ -1937,7 +1971,7 @@ export async function mount(el, ctx, route, ui) {
     });
     if (!picked) return;
     const s = sourcesById[picked] || ctx.store.get(picked);
-    await addPin({ kind: "source", source: picked, title: s?.title }, { near: selected });
+    await addPin({ kind: "source", source: picked, title: s?.title, ...(videoIdOfUrl(s?.url) ? VIDEO_SIZE : {}) }, { near: selected });
   }
 
   // Pictures: each becomes an image source in your library (filed, not in the
@@ -2087,7 +2121,7 @@ export async function mount(el, ctx, route, ui) {
       return body.scrollHeight <= body.clientHeight + 1 && body.scrollWidth <= body.clientWidth + 1
         && writing.every((t) => t.scrollHeight <= t.clientHeight + 1);
     };
-    let lo = p.kind === "question" ? Q_MIN : FIT_MIN, hi = SHRINK_KINDS.has(p.kind) ? PIN_BASE_PX : PIN_MAX_PX;
+    let lo = p.kind === "question" ? Q_MIN : FIT_MIN, hi = SHRINK_KINDS.has(p.kind) || videoOf(p) ? PIN_BASE_PX : PIN_MAX_PX; // a video's picture gets the room, not its name
     // Writing starts at the size the note was showing, so the words don't jump; they only shrink to make room.
     if (writing.length) hi = Math.max(lo, Math.min(hi, (node._writePs ??= node._fit?.ps || hi / PIN_BASE_PX) * PIN_BASE_PX));
     else node._writePs = undefined;
@@ -2289,6 +2323,7 @@ export async function mount(el, ctx, route, ui) {
     let last = null;
     for (const url of urls) { last = (await addPin({ kind: "link", url }, last ? { near: last } : { at })).id; at = null; }
     toast(urls.length === 1 ? "Link pinned" : `${urls.length} links pinned`);
+    nameVideos(allPins());
   }
   const onPaste = (e) => {
     if (e.target.closest?.("input, textarea, [contenteditable]") || document.querySelector("dialog[open]")) return;
@@ -2440,6 +2475,7 @@ No</textarea></label>
   renderStyle();
   migrateMarkup();
   rescueDraft();
+  nameVideos(allPins());
   vp.focus({ preventScroll: true });
   // Opened from a deposit, a curator link or Marginalia's desk: #/board/<id>?focus=<pin>. A pin inside
   // a folded frame (a question card, say) opens the frames around it first, as a tap on ▸ would.
