@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Research tool — bundled from sandstormveg/Journal_system (tools/research.mjs). inputs:caed4ed122f12228
+// Research tool — bundled from sandstormveg/Journal_system (tools/research.mjs). inputs:2b3d9c2c6ce9fad4
 // Do not edit here; rebuild with `npm run bundle-cli` in the app repository.
 
 // tools/research.mjs
@@ -1677,10 +1677,12 @@ function validateRecord(rec) {
       break;
     case "board":
       if (!rec.title) errors.push("board needs a title");
+      if (rec.privacy != null && !["normal", "no-ai"].includes(rec.privacy)) errors.push(`unknown board privacy "${rec.privacy}"`);
+      if (rec.archived != null && typeof rec.archived !== "boolean") errors.push("archived must be true or false");
       break;
     case "pin":
       if (!rec.board) errors.push("pin needs its board");
-      if (!["note", "card", "source", "quote", "link", "diagram", "question", "pr", "frame"].includes(rec.kind)) errors.push(`unknown pin kind "${rec.kind}"`);
+      if (!["note", "card", "source", "quote", "link", "diagram", "question", "pr", "drawing", "frame"].includes(rec.kind)) errors.push(`unknown pin kind "${rec.kind}"`);
       for (const k2 of ["x", "y"]) if (rec[k2] != null && !Number.isFinite(rec[k2])) errors.push(`pin ${k2} is not a number`);
       if (rec.kind === "card" && !rec.card) errors.push("card pin needs its card");
       if (rec.kind === "question" && (!Array.isArray(rec.options) || !rec.options.length)) errors.push("question pin needs its options");
@@ -2061,6 +2063,14 @@ function makePin(fields = {}, { now, author = "self" } = {}) {
     body: String(fields.text ?? fields.body ?? "").replace(/\s+$/, "")
   };
 }
+var boardNoAi = (b2) => !!b2 && b2.privacy === "no-ai";
+var boardArchived = (b2) => !!b2 && b2.archived === true;
+function agentRecords(records) {
+  const hidden = new Set(records.filter((r) => r.type === "board" && boardNoAi(r)).map((r) => r.id));
+  if (!hidden.size) return { records, hidden: 0 };
+  const onHidden = (r) => r.type === "board" && hidden.has(r.id) || (r.type === "pin" || r.type === "string" || r.type === "arrow") && hidden.has(r.board);
+  return { records: records.filter((r) => !onHidden(r)), hidden: hidden.size };
+}
 function cleanAddress(a) {
   if (!a || typeof a !== "object") return void 0;
   const out = {};
@@ -2332,7 +2342,7 @@ function homesFrom(records, { cards = {}, sources = {} } = {}) {
   for (const r of records) if (r.type === "pin" && !r.deleted && r.kind !== "frame") (pinsBy[r.board] ||= []).push({ id: r.id, text: pinText(r, { cards, sources }) });
   for (const r of records) {
     if (r.deleted) continue;
-    if (r.type === "board") homes.push({ kind: "board", id: r.id, title: r.title, text: `${r.about || ""} ${(r.tags || []).join(" ")}`, pins: pinsBy[r.id] || [] });
+    if (r.type === "board" && !boardArchived(r)) homes.push({ kind: "board", id: r.id, title: r.title, text: `${r.about || ""} ${(r.tags || []).join(" ")}`, pins: pinsBy[r.id] || [] });
     if (r.type === "piece") homes.push({ kind: "piece", id: r.id, title: r.title, text: String(r.body || "").slice(0, 4e3) });
   }
   return homes;
@@ -3620,13 +3630,20 @@ function run(argv, { cwd = process.cwd(), now = isoLocal(/* @__PURE__ */ new Dat
   const a = args(argv);
   const root = path.resolve(cwd, typeof a.data === "string" ? a.data : ".");
   const [cmd, ...rest] = a._;
-  const { records, problems } = loadAll(root);
+  const loaded = loadAll(root);
+  const { records, hidden: hiddenBoards } = agentRecords(loaded.records);
+  const hiddenDirs = loaded.records.filter((r) => r.type === "board" && !records.includes(r)).map((r) => `boards/${r.id}`);
+  const problems = loaded.problems.filter((p) => !hiddenDirs.some((d) => p.path === `${d}.md` || p.path.startsWith(`${d}/`)));
   const sources = records.filter((r) => r.type === "source").sort((a2, b2) => String(b2.added || "").localeCompare(String(a2.added || "")));
   const byType = (t) => records.filter((r) => r.type === t);
   const cards = Object.fromEntries(byType("card").map((c) => [c.id, c]));
   const sourcesById = Object.fromEntries(sources.map((x) => [x.id, x]));
   const lookups = { cards, sources: sourcesById };
-  const findBoard = (q2) => byType("board").find((b2) => b2.id === q2) || (q2 ? byType("board").find((b2) => fold(b2.title).includes(fold(q2))) : null);
+  const findBoard = (q2) => byType("board").find((b2) => b2.id === q2) || (q2 ? byType("board").find((b2) => !boardArchived(b2) && fold(b2.title).includes(fold(q2))) || byType("board").find((b2) => fold(b2.title).includes(fold(q2))) : null);
+  const movedNote = (b2) => {
+    const to = b2.moved_to && byType("board").find((x) => x.id === b2.moved_to);
+    return `\u201C${b2.title}\u201D is archived${to ? `: its pins moved to \u201C${to.title}\u201D (${to.id})` : ""}.`;
+  };
   const findPiece = (q2) => byType("piece").find((x) => x.id === q2) || (q2 ? byType("piece").find((x) => fold(x.title).includes(fold(q2))) : null);
   const pinName = (p) => p ? p.title || cards[p.card]?.label || sourcesById[p.source]?.title || String(p.body || "").split("\n")[0].slice(0, 60) || PIN_KINDS[p.kind] : "?";
   const by = (r) => r.author && r.author !== "self" ? ` (by ${r.author === "claude" || r.author === "claude-code" ? "Claude" : r.author})` : "";
@@ -3931,10 +3948,16 @@ ${rel2}`);
       return out;
     }
     case "boards": {
-      const boards = byType("board").sort((x, y2) => String(y2.updated || "").localeCompare(String(x.updated || "")));
+      const boards = byType("board").sort((x, y2) => Number(boardArchived(x)) - Number(boardArchived(y2)) || String(y2.updated || "").localeCompare(String(x.updated || "")));
       const out = boards.map((b2) => ({ ...b2, summary: boardSummary(boardParts(records, b2.id)) }));
       if (a.json) return json(out);
-      print(out.length ? out.map((b2) => `${b2.game ? "\u{1F3AE} " : ""}${b2.title} \u2014 ${b2.summary.pins} pins \xB7 ${b2.summary.red} red \xB7 ${b2.summary.synthesised} synthesised${b2.piece ? ` \xB7 for \u201C${findPiece(b2.piece)?.title || b2.piece}\u201D` : ""}${by(b2)}  (${b2.id})`).join("\n") : "No boards yet.");
+      const line2 = (b2) => `${b2.game ? "\u{1F3AE} " : ""}${b2.title} \u2014 ${b2.summary.pins} pins \xB7 ${b2.summary.red} red \xB7 ${b2.summary.synthesised} synthesised${b2.piece ? ` \xB7 for \u201C${findPiece(b2.piece)?.title || b2.piece}\u201D` : ""}${by(b2)}  (${b2.id})`;
+      const live2 = out.filter((b2) => !boardArchived(b2));
+      const put = out.filter(boardArchived);
+      const lines = live2.map(line2);
+      if (put.length) lines.push("", "Archived (kept whole, out of the way):", ...put.map((b2) => `- ${line2(b2)}${b2.moved_to ? ` \u2192 moved to ${byType("board").find((x) => x.id === b2.moved_to)?.title || b2.moved_to}` : ""}`));
+      if (hiddenBoards) lines.push("", `${hiddenBoards} board${hiddenBoards === 1 ? " is" : "s are"} No AI: kept from agents. Don't look for ${hiddenBoards === 1 ? "it" : "them"} in the files.`);
+      print(out.length || hiddenBoards ? lines.join("\n").trim() : "No boards yet.");
       return out;
     }
     case "board":
@@ -3951,7 +3974,8 @@ ${rel2}`);
       const out = [];
       if (cmd === "board") {
         const sum = boardSummary(parts);
-        out.push(`# ${b2.title}`, "", `- id: ${b2.id}${b2.about ? `
+        out.push(`# ${b2.title}`, "", `- id: ${b2.id}${boardArchived(b2) ? `
+- ${movedNote(b2)}` : ""}${b2.about ? `
 - about: ${b2.about}` : ""}${b2.piece ? `
 - for: ${findPiece(b2.piece)?.title || b2.piece}` : ""}`, `- ${sum.pins} pins \xB7 ${sum.frames} frames \xB7 ${sum.red} red \xB7 ${sum.synthesised} synthesised \xB7 ${sum.loose} not connected`);
         const frames = parts.pins.filter((p) => p.kind === "frame");
@@ -4043,6 +4067,10 @@ ${rel2}`);
       const b2 = findBoard(rest[0]);
       if (!b2) {
         print(`No board ${rest[0] || ""}. Try \`boards\`.`);
+        return null;
+      }
+      if (boardArchived(b2)) {
+        print(`${movedNote(b2)} Pin there instead.`);
         return null;
       }
       const kind = str(a.kind) || (a.card ? "card" : a.source ? "source" : a.url ? "link" : "note");
@@ -4390,6 +4418,10 @@ ${rel2}`);
       const b2 = findBoard(rest[0]);
       if (!b2) {
         print(`No board ${rest[0] || ""}.`);
+        return null;
+      }
+      if (boardArchived(b2)) {
+        print(`${movedNote(b2)} Ask there instead.`);
         return null;
       }
       const text2 = str(rest.slice(1).join(" ")) || str(a.text);

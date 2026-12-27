@@ -9,13 +9,17 @@
 // the strings in an SVG layer inside it. Each pin shows more as it gets bigger
 // on screen (its level of detail, 0–3), so the same board reads as a map from
 // far away and as pages up close.
+//
+// Board settings also hold the board's privacy (No AI: agents and AI help never read it) and
+// Archive (put away, kept whole). An archived board that says where its pins went (moved_to) opens
+// that board instead, at the same pin, so old links keep working; #/board/<id>?stay=1 opens it itself.
 
 import { html, raw, on, sheet, toast, confirmSheet, promptSheet, debounce } from "../../ui/dom.js";
 import { icon } from "../../ui/icons.js";
 import {
   PIN_KINDS, TIERS, PIN_COLORS, makePin, makeString, synthesisPatch, unsynthesisePatch, boardParts, boardSummary,
   placeNear, tiltOf, boundsOf, framesOf, defaultSize, stringCurve, stringLook, stringAnchor, offsetFromPoint,
-  cleanStringOffset, stringLabelSpot, makeArrow, arrowGeometry, arrowLook, ARROW_HEADS, isOpenQuestion, answerPatch, QUESTION_PRESETS } from "../../core/boards.js";
+  cleanStringOffset, stringLabelSpot, makeArrow, arrowGeometry, arrowLook, ARROW_HEADS, isOpenQuestion, answerPatch, QUESTION_PRESETS, boardNoAi, boardArchived } from "../../core/boards.js";
 import { parseFlowchart, layoutFlowchart, explodeSpec, toMermaid } from "../../core/diagram.js";
 import { arrange, snapBox, inMarquee, ALIGNMENTS, HANDLES, resizeBox, snapResize, nudgeDelta } from "../../core/arrange.js";
 import { createHistory } from "../../core/history.js";
@@ -109,6 +113,12 @@ export async function mount(el, ctx, route, ui) {
   if (!board) {
     ui.setTitle("Not found", { back: "#/boards" });
     el.innerHTML = String(html`<div class="empty"><h3>This board isn't here</h3><p><a href="#/boards">All boards</a></p></div>`);
+    return;
+  }
+  if (boardArchived(board) && board.moved_to && board.moved_to !== boardId && ctx.store.get(board.moved_to) && !route.query.stay) {
+    const to = ctx.store.get(board.moved_to);
+    ctx.navigate(`#/board/${to.id}${route.query.focus ? `?focus=${encodeURIComponent(route.query.focus)}` : ""}`, { replace: true });
+    toast(`“${board.title}” is archived: its pins are on “${to.title}” now.`);
     return;
   }
   document.body.classList.add("board-mode");
@@ -2458,6 +2468,8 @@ export async function mount(el, ctx, route, ui) {
       body: html`<label class="field"><span>Name</span><input class="input" data-t value="${board.title}" autocomplete="off"></label>
         <label class="field"><span>What it's for</span><input class="input" data-a value="${board.about || ""}" autocomplete="off"></label>
         ${board.game ? "" : html`<label class="check"><input type="checkbox" data-primer ${board.mindprimer ? "checked" : ""}> <span>Show in MindPrimer <span class="faint">— this board can be opened from the game's scrying glass</span></span></label>`}
+        <label class="check"><input type="checkbox" data-noai ${boardNoAi(board) ? "checked" : ""}> <span>No AI <span class="faint">— agents and AI help never read this board or what's on it, like a No-AI journal entry. Still synced, and not encrypted.</span></span></label>
+        ${board.game ? "" : html`<label class="check"><input type="checkbox" data-archived ${boardArchived(board) ? "checked" : ""}> <span>Archived <span class="faint">— put away from Boards and filing, kept whole</span></span></label>`}
         <label class="check"><input type="checkbox" data-autofit ${ctx.settings().corkAutoFit ? "checked" : ""}> <span>Auto-size pin text <span class="faint">— the words grow and shrink to fit each card (a pin set to Fixed in Aa keeps its size)</span></span></label>
         <div class="section-title" style="margin-top:14px">Theme</div>
         <p class="small faint" style="margin:2px 0 6px">For every board on this device. Changes as you pick.</p>
@@ -2476,7 +2488,7 @@ export async function mount(el, ctx, route, ui) {
           for (const c of d.querySelectorAll("[data-theme-set]")) { c.classList.toggle("on", c === b); c.setAttribute("aria-pressed", String(c === b)); }
           renderAll();   // the two looks pad cards differently, so text that fits its card is measured again
         });
-        d.querySelector("[data-ok]").addEventListener("click", () => close({ title: d.querySelector("[data-t]").value.trim(), about: d.querySelector("[data-a]").value.trim(), autofit: d.querySelector("[data-autofit]").checked, primer: d.querySelector("[data-primer]")?.checked }));
+        d.querySelector("[data-ok]").addEventListener("click", () => close({ title: d.querySelector("[data-t]").value.trim(), about: d.querySelector("[data-a]").value.trim(), autofit: d.querySelector("[data-autofit]").checked, primer: d.querySelector("[data-primer]")?.checked, noai: d.querySelector("[data-noai]").checked, archived: d.querySelector("[data-archived]")?.checked }));
         d.querySelector("[data-del]").addEventListener("click", () => close({ del: true }));
       },
     });
@@ -2489,7 +2501,7 @@ export async function mount(el, ctx, route, ui) {
       return;
     }
     if (res.autofit !== !!ctx.settings().corkAutoFit) { await ctx.saveSettings({ corkAutoFit: res.autofit }); renderAll(); }
-    await st.put({ ...ctx.store.get(boardId), title: res.title || board.title, about: res.about || undefined, ...(res.primer === undefined ? {} : { mindprimer: res.primer ? true : undefined }), updated: now() });
+    await st.put({ ...ctx.store.get(boardId), title: res.title || board.title, about: res.about || undefined, ...(res.primer === undefined ? {} : { mindprimer: res.primer ? true : undefined }), privacy: res.noai ? "no-ai" : undefined, ...(res.archived === undefined ? {} : { archived: res.archived ? true : undefined }), updated: now() });
     ui.setTitle(res.title || board.title, { back: board.piece ? `#/piece/${board.piece}` : board.experiment ? `#/experiment/${board.experiment}` : "#/boards" });
   }
 

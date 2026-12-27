@@ -9,7 +9,7 @@
 // not a judgement; Claude can do deeper work with the same data (tools/research.mjs).
 
 import { tokenize } from "./search.js";
-import { STOP, pinText } from "./boards.js";
+import { STOP, pinText, boardArchived } from "./boards.js";
 
 export function words(text) {
   return tokenize(String(text || "").replace(/https?:\/\/\S+/g, (u) => u.replace(/[/.?=&_-]+/g, " ")), { minLen: 3 }).filter((t) => !STOP.has(t) && !/^\d+$/.test(t));
@@ -67,7 +67,7 @@ export function homesFrom(records, { cards = {}, sources = {} } = {}) {
   for (const r of records) if (r.type === "pin" && !r.deleted && r.kind !== "frame") (pinsBy[r.board] ||= []).push({ id: r.id, text: pinText(r, { cards, sources }) });
   for (const r of records) {
     if (r.deleted) continue;
-    if (r.type === "board") homes.push({ kind: "board", id: r.id, title: r.title, text: `${r.about || ""} ${(r.tags || []).join(" ")}`, pins: pinsBy[r.id] || [] });
+    if (r.type === "board" && !boardArchived(r)) homes.push({ kind: "board", id: r.id, title: r.title, text: `${r.about || ""} ${(r.tags || []).join(" ")}`, pins: pinsBy[r.id] || [] });
     if (r.type === "piece") homes.push({ kind: "piece", id: r.id, title: r.title, text: String(r.body || "").slice(0, 4000) });
   }
   return homes;

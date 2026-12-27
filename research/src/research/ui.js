@@ -138,7 +138,7 @@ export async function fileTo(ctx, sourceId, home) {
 
 /** Pick any board or piece to file something to (when the suggestions aren't it). */
 export async function fileElsewhere(ctx, sourceId) {
-  const boards = ctx.boards().sort((a, b) => String(b.updated).localeCompare(String(a.updated)));
+  const boards = ctx.boards().filter((b) => b.archived !== true).sort((a, b) => String(b.updated).localeCompare(String(a.updated)));
   const pieces = ctx.pieces();
   const pick = await sheet({
     title: "File it to…",
