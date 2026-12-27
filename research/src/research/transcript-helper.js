@@ -7,6 +7,9 @@ const BASE = "http://127.0.0.1:47615";
 /** The words the app uses when the helper on the PC isn't running (it never is on a phone). */
 export const HELPER_DOWN_MESSAGE = "Transcript and summary come from the helper on your PC. The PC's 15-minute job will fill these in automatically.";
 
+/** YouTube is turning the PC away. That isn't the video's fault, and it passes. */
+const REFUSING_MESSAGE = "YouTube is refusing transcripts to your PC for now. It tries again once a day. To get this one sooner, open the video on YouTube, press Show transcript, and paste it here: the summary follows by itself.";
+
 // One progress line while a pasted link turns into a transcript and a summary.
 const ADD_PROGRESS = {
   transcript: "Getting transcript…",
@@ -22,6 +25,7 @@ export function addProgress(step) {
 /** Why a transcript fetch failed, in words that suggest what to do next. */
 export function transcriptProblem(result) {
   switch (result?.reason) {
+    case "blocked": return REFUSING_MESSAGE;
     case "no-captions": return "No captions were found for this video. You can paste a transcript instead.";
     case "invalid-id": return "That doesn't look like a YouTube video link.";
     case "unavailable":
@@ -33,6 +37,7 @@ export function transcriptProblem(result) {
 /** Why a summary request failed. A 502 carries the helper's own reason. */
 export function summaryProblem(result) {
   switch (result?.reason) {
+    case "blocked": return REFUSING_MESSAGE;
     case "no-captions": return "The PC helper found no captions for this video.";
     case "summary-failed": return `The PC helper couldn't summarise this video${result.detail ? `: ${result.detail}` : "."}`;
     case "invalid-id": return "That doesn't look like a YouTube video link.";
@@ -72,6 +77,7 @@ export async function fetchTranscript(videoId, { fetchImpl = globalThis.fetch } 
   if (!url) return { ok: false, reason: "invalid-id" };
   try {
     const response = await fetchImpl(url);
+    if (response.status === 429) return { ok: false, reason: "blocked" };
     if (response.status === 404) return { ok: false, reason: "no-captions" };
     if (response.status === 400) return { ok: false, reason: "invalid-id" };
     if (!response.ok) return { ok: false, reason: "service-error" };
@@ -95,6 +101,7 @@ export async function fetchSummary(videoId, { fetchImpl = globalThis.fetch } = {
   if (!url) return { ok: false, reason: "invalid-id" };
   try {
     const response = await fetchImpl(url);
+    if (response.status === 429) return { ok: false, reason: "blocked" };
     if (response.status === 404) return { ok: false, reason: "no-captions" };
     if (response.status === 400) return { ok: false, reason: "invalid-id" };
     if (response.status === 502) return { ok: false, reason: "summary-failed", detail: await whyFailed(response) };

@@ -191,7 +191,7 @@ export async function mount(el, ctx, route, ui) {
     const transcript = await fetchAndSaveTranscript({ confirmReplace: false });
     if (!transcript.ok) {
       busy = false;
-      showHelperMessage(["no-captions", "invalid-id"].includes(transcript.reason) ? transcriptProblem(transcript) : HELPER_DOWN_MESSAGE);
+      showHelperMessage(["blocked", "no-captions", "invalid-id"].includes(transcript.reason) ? transcriptProblem(transcript) : HELPER_DOWN_MESSAGE);
       render();
       return;
     }
