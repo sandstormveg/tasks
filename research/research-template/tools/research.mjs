@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Research tool — bundled from sandstormveg/Journal_system (tools/research.mjs). inputs:d9ff966dffba159e
+// Research tool — bundled from sandstormveg/Journal_system (tools/research.mjs). inputs:58122d8a9a66155c
 // Do not edit here; rebuild with `npm run bundle-cli` in the app repository.
 
 // tools/research.mjs
@@ -1962,6 +1962,7 @@ var PIN_KINDS = {
   diagram: "Diagram",
   question: "Question",
   pr: "Pull request",
+  drawing: "Drawing",
   frame: "Frame"
 };
 var hasKey = (table, key) => Object.prototype.hasOwnProperty.call(table, key);
@@ -2031,6 +2032,8 @@ function makePin(fields = {}, { now, author = "self" } = {}) {
     url: fields.url || void 0,
     address: cleanAddress(fields.address),
     ...kind === "question" ? questionFields(fields) : {},
+    ...kind === "drawing" ? { view: fields.view, strokes: fields.strokes } : {},
+    // src/core/drawing.js
     author,
     created: now,
     updated: now,
@@ -3848,7 +3851,7 @@ ${rel2}`);
         return null;
       }
       const kind = str(a.kind) || (a.card ? "card" : a.source ? "source" : a.url ? "link" : "note");
-      if (!PIN_KINDS[kind]) {
+      if (!PIN_KINDS[kind] || kind === "drawing") {
         print(`Kind must be one of: note, link, quote, source, card, diagram, frame.`);
         return null;
       }

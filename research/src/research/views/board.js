@@ -28,8 +28,11 @@ import { searchSources, formatAuthors } from "../../core/sources.js";
 import { renderMarkdown, renderInline, stripHeadingPrefix } from "../../core/markdown.js";
 import { cardFace, cardPage, addEntry, wireCardArt } from "../cards.js";
 import { stringsBlock, wireStringsBlock } from "../string-settings.js";
-import { saveImages, pickImages, imageOf, imagePinSize, imagesFrom } from "../images.js";
+import { saveImages, pickImages, imageOf, imagePinSize } from "../images.js";
 import { tidyFrame } from "../tidy.js";
+import { saveFile, MAX_FILE } from "../donut.js";
+import { fileOf, fileKind, fileSize, openKept } from "../files.js";
+import { INKS, NIBS, drawingOf, addStroke, eraseAt, sameDrawing, simplify, pathOf } from "../../core/drawing.js";
 import { ASSIST_WHO, assistTag, assistPatch, canAssist } from "../assist-tags.js";
 import { formatted } from "../../ui/textformat.js";
 import { previewUrlOf, isWebUrl, cleanPreview } from "../../core/preview.js";
@@ -121,6 +124,7 @@ export async function mount(el, ctx, route, ui) {
         <div class="cork-pins" id="cork-pins"></div>
         <svg class="cork-strings cork-strings-top" id="cork-svg-top" aria-hidden="true"></svg>
         <svg class="cork-strings cork-labels" id="cork-labels" aria-hidden="true"></svg>
+        <svg class="cork-strings cork-ink" id="cork-ink" aria-hidden="true"></svg>
         <div class="cork-draw" id="cork-draw" hidden></div>
       </div>
     </div>
@@ -128,11 +132,14 @@ export async function mount(el, ctx, route, ui) {
     <div class="cork-map" id="cork-map" hidden aria-label="Map of the board: tap to go there"></div>
     <div class="cork-sel" id="cork-sel" hidden></div>
     <div class="cork-style" id="cork-style" role="toolbar" aria-label="Style the selected pin" hidden></div>
+    <div class="cork-style cork-pen" id="cork-pen" role="toolbar" aria-label="Pen" hidden></div>
     <div class="cork-add-menu" id="cork-add-menu" role="menu" aria-label="Add to the board" hidden>
       <button type="button" role="menuitem" data-tool="note">${raw(icon("edit"))}<span>Note</span></button>
       <button type="button" role="menuitem" data-tool="source">${raw(icon("bookmark"))}<span>Source</span></button>
       <button type="button" role="menuitem" data-tool="card">${raw(icon("sparkle"))}<span>Card</span></button>
       <button type="button" role="menuitem" data-tool="image">${raw(icon("camera"))}<span>Picture</span></button>
+      <button type="button" role="menuitem" data-tool="file" title="Any file up to 25 MB. You can also drop files straight onto the board">${raw(icon("file"))}<span>File</span></button>
+      <button type="button" role="menuitem" data-tool="draw" aria-pressed="false" title="Draw on the board with a pen, a finger or the mouse (P)">✎<span>Draw</span></button>
       <button type="button" role="menuitem" data-tool="diagram" title="A Mermaid flowchart, drawn on the board">◇<span>Diagram</span></button>
       <button type="button" role="menuitem" data-tool="question" title="A question with answers to tap, such as Yes or No, or A, B or C">?<span>Question</span></button>
       <button type="button" role="menuitem" data-tool="frame" aria-pressed="false" title="Drag on the board to draw a frame (Shift+right-drag works any time)">${raw(icon("map"))}<span>Frame</span></button>
@@ -304,7 +311,8 @@ export async function mount(el, ctx, route, ui) {
     raf = 0;
     world.style.transform = `translate3d(${cam.x}px, ${cam.y}px, 0) scale(${cam.z})`;
     positionMapView();
-    if (cam.z === zDrawn) { updateLod(); return; }
+    if (cam.z === zDrawn) { world.classList.remove("zooming"); updateLod(); return; }
+    world.classList.add("zooming"); // see .cork-world.zooming in corkboard.css
     positionSelection();
     clearTimeout(zSettle);
     if (!zDrawn) settleZoom(); // first draw: no waiting
@@ -312,6 +320,7 @@ export async function mount(el, ctx, route, ui) {
   }
   function settleZoom() {
     zDrawn = cam.z;
+    world.classList.remove("zooming"); // still again: the browser redraws the words sharp at this size
     world.style.setProperty("--z", cam.z);
     updateLod();
   }
@@ -408,6 +417,11 @@ export async function mount(el, ctx, route, ui) {
     if (p.kind === "source") {
       const s = sourcesById[p.source];
       const spv = previewOf(p);
+      const f = !s?.url && fileOf(s);
+      if (f) return html`${by}<div class="pin-kicker"><span>${[fileKind(f), fileSize(f.size)].filter(Boolean).join(" · ")}</span></div>
+        <div class="pin-title">${s.title || f.original_name || "File"}</div>
+        ${lod >= 1 && (s.why || p.body) ? html`<div class="pin-text">${formatted(s.why || p.body)}</div>` : ""}
+        ${lod >= 1 ? html`<div class="pin-foot"><button type="button" class="btn small" data-open-file="${f.path}" data-name="${f.original_name || ""}">${raw(icon("file"))}Open file</button> <a href="#/source/${p.source}" class="pin-open">Details</a></div>` : ""}`;
       return html`${by}<div class="pin-kicker${spv ? " pv-site" : ""}">${spv ? pvIcon(spv) : ""}<span>${s?.site || spv?.site || "Source"}${s?.status ? html` · ${s.status === "inbox" ? "deposit" : s.status}` : ""}</span></div>
         ${spv && lod >= 1 ? pvThumb(spv) : ""}
         <div class="pin-title">${s?.title || p.title || p.url || "Source"}</div>
@@ -415,6 +429,11 @@ export async function mount(el, ctx, route, ui) {
         ${s?.authors?.length ? html`<div class="pin-meta">${formatAuthors(s.authors)}${s.year ? `, ${s.year}` : ""}</div>` : ""}
         ${lod >= 1 && (s?.why || p.body) ? html`<div class="pin-text">${formatted(s?.why || p.body)}</div>` : ""}
         ${lod >= 2 ? html`<div class="pin-foot"><a href="#/source/${p.source}" class="pin-open">Open in Research</a>${s?.url ? html` · <a href="${s.url}" target="_blank" rel="noopener noreferrer">Link</a>` : ""}</div>` : ""}`;
+    }
+    if (p.kind === "drawing") {
+      const d = drawingOf(p);
+      // Each stroke has a wider, unseen twin to take hold of; the space between strokes belongs to what's underneath.
+      return html`<svg class="ink" viewBox="${d.view.join(" ")}" preserveAspectRatio="none" role="img" aria-label="${p.title || "Drawing"}">${d.strokes.map((s) => html`<path class="ink-${s.c}" d="${s.d}" stroke-width="${s.w}"/><path class="ink-hit" d="${s.d}" stroke-width="${Math.max(16, s.w)}"/>`)}</svg>`;
     }
     if (p.kind === "diagram") return diagramInner(p, lod, by);
     if (p.kind === "quote") return html`${by}<blockquote class="pin-quote">${formatted(p.body)}</blockquote>${p.title ? html`<div class="pin-meta">— ${p.title}</div>` : ""}`;
@@ -546,8 +565,8 @@ export async function mount(el, ctx, route, ui) {
   const atlasEntries = new Map();
 
   // Frames, notes and pictures resize from their corner (a card keeps its card shape; a picture keeps its own).
-  const resizable = (p) => (p.kind === "frame" && !p.collapsed) || p.kind === "note" || p.kind === "diagram" || p.kind === "question" || p.kind === "pr" || p.kind === "quote" || p.kind === "link" || p.kind === "source";
-  const MIN = { frame: [220, 140], note: [120, 80], diagram: [180, 120] };
+  const resizable = (p) => (p.kind === "frame" && !p.collapsed) || p.kind === "note" || p.kind === "diagram" || p.kind === "drawing" || p.kind === "question" || p.kind === "pr" || p.kind === "quote" || p.kind === "link" || p.kind === "source";
+  const MIN = { frame: [220, 140], note: [120, 80], diagram: [180, 120], drawing: [20, 20] };
 
   function renderPin(p) {
     let node = pinEls.get(p.id);
@@ -560,7 +579,7 @@ export async function mount(el, ctx, route, ui) {
     const lod = inlineEditId === p.id ? Math.max(1, lodOf(p)) : lodOf(p);
     node.className = `pin pin-${p.kind}${p.color ? ` c-${p.color}` : ""}${styleClasses(p)}${selected === p.id || (multi.size > 1 && multi.has(p.id)) ? " sel" : ""}${lifted.has(p.id) ? " lift" : ""}${flash.has(p.id) ? " flash" : ""}${p.kind === "question" ? `${p.answer ? " q-done" : " q-open"}${p.about ? " q-about" : ""}` : ""}${p.kind === "frame" && p.collapsed ? " folded" : ""}${isClaude(p.author) ? " by-claude" : ""}`;
     node.dataset.lod = lod;
-    node.style.cssText = `left:${p.x}px;top:${p.y}px;width:${p.w}px;height:${p.collapsed && p.kind === "frame" ? FOLD_H : p.h}px;--tilt:${p.kind === "frame" || p.kind === "diagram" ? 0 : tiltOf(p.id)}deg`;
+    node.style.cssText = `left:${p.x}px;top:${p.y}px;width:${p.w}px;height:${p.collapsed && p.kind === "frame" ? FOLD_H : p.h}px;--tilt:${p.kind === "frame" || p.kind === "diagram" || p.kind === "drawing" ? 0 : tiltOf(p.id)}deg`;
     if (lod === 3) node.style.setProperty("--u", (1 / cam.z).toFixed(4));
     // The note you're writing keeps its boxes: rebuilding them from the saved note would take your words and your cursor.
     if (inlineEditId === p.id && node.querySelector("[data-inline-editor]")) { node._lod = lod; sizeText(p, node); return; }
@@ -1045,6 +1064,19 @@ export async function mount(el, ctx, route, ui) {
       return;
     }
     const right = e.pointerType === "mouse" && e.button === 2;
+    // Drawing takes the first finger, pen or mouse button anywhere; a second finger drops the stroke and zooms.
+    // Once a pen has been used, fingers move the board instead, so a resting hand leaves no marks.
+    if (mode === "draw" && !right && (e.button === 0 || e.button === 5) && !pointers.size) {
+      if (e.pointerType === "pen") penSeen = true;
+      e.preventDefault();
+      vp.focus({ preventScroll: true });
+      vp.setPointerCapture?.(e.pointerId);
+      cancelAnimationFrame(anim);
+      pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (penSeen && e.pointerType === "touch") { gesture = { type: "pan", x0: e.clientX, y0: e.clientY, cam: { ...cam }, moved: false, hand: true }; return; }
+      inkDown(e);
+      return;
+    }
     if (e.button !== 0 && e.pointerType === "mouse" && !right) return;
     if (e.target.closest("a, input, textarea, select, [contenteditable], [data-inline-editor], button:not([data-pushpin])")) return;
     if (e.target.closest(".pin[data-lod='3'] .pin-page")) return; // a card's page scrolls like a page
@@ -1063,6 +1095,7 @@ export async function mount(el, ctx, route, ui) {
     }
     if (right) { pointers.delete(e.pointerId); return; }
     if (pointers.size === 2) {
+      if (gesture?.type === "ink") gesture.path?.remove();
       const [p1, p2] = [...pointers.values()];
       gesture = { type: "pinch", d: Math.hypot(p2.x - p1.x, p2.y - p1.y), z: cam.z, cx: (p1.x + p2.x) / 2, cy: (p1.y + p2.y) / 2, cam: { ...cam } };
       return;
@@ -1085,7 +1118,7 @@ export async function mount(el, ctx, route, ui) {
       select(p.id);
       history.cut();
       // A picture keeps its own shape (its caption strip, 34 high, isn't part of it).
-      gesture = { type: "resize", id: p.id, before: structuredClone(ctx.store.get(p.id) || p), handle: gripNode.dataset.grip || "se", x0: e.clientX, y0: e.clientY, start: { x: p.x, y: p.y, w: p.w, h: p.h }, picture: p.kind === "source" && !!imageOf(sourcesById[p.source]) };
+      gesture = { type: "resize", id: p.id, before: structuredClone(ctx.store.get(p.id) || p), handle: gripNode.dataset.grip || "se", x0: e.clientX, y0: e.clientY, start: { x: p.x, y: p.y, w: p.w, h: p.h }, picture: p.kind === "source" && !!imageOf(sourcesById[p.source]), shape: p.kind === "drawing" };
       vp.classList.add("resizing");
       vp.style.setProperty("--resize-cursor", getComputedStyle(gripNode).cursor);
       return;
@@ -1157,6 +1190,7 @@ export async function mount(el, ctx, route, ui) {
       applyCam();
       return;
     }
+    if (gesture.type === "ink") { inkMove(e); return; }
     const dx = e.clientX - gesture.x0;
     const dy = e.clientY - gesture.y0;
     if (gesture.type === "pan") {
@@ -1206,7 +1240,7 @@ export async function mount(el, ctx, route, ui) {
       const cap = gesture.picture ? 34 : 0;
       // Shift keeps the shape (a picture always does), Alt resizes from the centre,
       // and Ctrl or Cmd turns snapping off for this drag.
-      const keepRatio = e.shiftKey || gesture.picture;
+      const keepRatio = e.shiftKey || gesture.picture || gesture.shape;
       const fromCenter = e.altKey;
       let box = resizeBox({ ...st0, h: st0.h - cap }, gesture.handle, dx / cam.z, dy / cam.z, { keepRatio, fromCenter, min: [mw, Math.max(20, mh - cap)] });
       box.h += cap;
@@ -1255,6 +1289,7 @@ export async function mount(el, ctx, route, ui) {
     if (g?.type === "pinch") { if (pointers.size < 2) gesture = null; return; }
     gesture = null;
     if (!g) return;
+    if (g.type === "ink") { inkUp(g); return; }
     if (g.type === "pan") {
       vp.classList.remove("panning");
       if (g.hand) return; // the hand only ever moves the board
@@ -1395,6 +1430,7 @@ export async function mount(el, ctx, route, ui) {
       drawEl.hidden = true;
       drawEl.classList.remove("marquee");
     }
+    if (g?.type === "ink") g.path?.remove();
     guides = [];
     renderStrings();
     return !!g;
@@ -1498,6 +1534,7 @@ export async function mount(el, ctx, route, ui) {
     else if (e.key === "ArrowRight") { cam.x -= step; applyCam(); }
     else if (e.key === "ArrowUp") { cam.y += step; applyCam(); }
     else if (e.key === "ArrowDown") { cam.y -= step; applyCam(); }
+    else if (e.key.toLowerCase() === "p" && !e.ctrlKey && !e.metaKey && !e.altKey) setMode("draw");
     else if (e.key === "Escape") { setAddOpen(false); select(null); connectFrom = null; if (mode) setMode(null); else hideHint(); }
     else if (e.key === "Delete" || e.key === "Backspace") { if (selectedArrow) removeArrow(selectedArrow); else if (selectedString) removeString(selectedString); else if (multi.size > 1) removeMany([...multi]); else if (selected) removePin(selected); }
     else return;
@@ -1580,18 +1617,116 @@ export async function mount(el, ctx, route, ui) {
   function showModeHint() {
     if (mode === "string") showHint("String: tap a pin, then another, to tie red string — or drag between them. Tap String again to finish.");
     else if (mode === "arrow") showHint("Arrow: tap a pin, then the pin it points to — or drag from one to the other. Tap Arrow again to finish.");
+    else if (mode === "draw") showHint("Draw anywhere. Two fingers, Space or the wheel still move and zoom the board. Done or Esc finishes.", { timeout: 5000 });
     else if (mode === "frame") showHint("Drag on the board to draw a frame, or tap to drop one. (Shift+right-drag draws a frame any time.)");
   }
   function setMode(m) {
     mode = m && mode !== m ? m : null;
     connectFrom = null;
-    for (const b of el.querySelectorAll('[data-tool="string"], [data-tool="arrow"], [data-tool="frame"]')) { b.classList.toggle("on", b.dataset.tool === mode); b.setAttribute("aria-pressed", String(b.dataset.tool === mode)); }
+    for (const b of el.querySelectorAll('[data-tool="string"], [data-tool="arrow"], [data-tool="frame"], [data-tool="draw"]')) { b.classList.toggle("on", b.dataset.tool === mode); b.setAttribute("aria-pressed", String(b.dataset.tool === mode)); }
     // The menu closes, so the Add button carries the mode: you can see String or Frame is on.
     addBtn.classList.toggle("mode-on", !!mode);
-    addBtn.title = mode === "string" ? "String mode is on — tap a pin, then another (tap Add to finish)" : mode === "arrow" ? "Arrow mode is on — tap a pin, then the one it points to (tap Add to finish)" : mode === "frame" ? "Frame mode is on — drag on the board (tap Add to finish)" : "Add a note, source, card, picture, frame or string";
+    addBtn.title = mode === "string" ? "String mode is on — tap a pin, then another (tap Add to finish)" : mode === "arrow" ? "Arrow mode is on — tap a pin, then the one it points to (tap Add to finish)" : mode === "draw" ? "The pen is on (Done, above, finishes)" : mode === "frame" ? "Frame mode is on — drag on the board (tap Add to finish)" : "Add a note, source, card, picture, frame or string";
     el.querySelector("#cork").dataset.mode = mode || "";
+    inkId = null; // the next stroke starts a new drawing
+    if (mode === "draw") select(null);
+    renderPen();
     if (mode) showModeHint(); else hideHint();
     renderSelection();
+  }
+
+  // ---- the pen: strokes made one after another, near each other, are one drawing; each is its own Undo.
+  const inkEl = el.querySelector("#cork-ink"); // the stroke under your hand, until it's saved
+  const penEl = el.querySelector("#cork-pen");
+  let penSeen = false;
+  let inkId = null; // the drawing being added to
+  let inking = Promise.resolve();
+  // On a dark board black ink can't be seen, so the pen starts white there.
+  const darkBoard = () => { const [r, g, b] = (getComputedStyle(vp).backgroundColor.match(/[\d.]+/g) || [255, 255, 255]).map(Number); return r * 0.3 + g * 0.59 + b * 0.11 < 110; };
+  const pen = (() => { try { return JSON.parse(localStorage.getItem("research.board-pen") || "null"); } catch { return null; } })() || {};
+  const penInk = () => (INKS.some(([k]) => k === pen.c) ? pen.c : darkBoard() ? "white" : "ink");
+  const penNib = () => NIBS.find(([k]) => k === pen.nib) || NIBS[1];
+  function renderPen() {
+    penEl.hidden = mode !== "draw";
+    if (penEl.hidden) { pen.rub = false; return; }
+    penEl.innerHTML = String(html`<div class="cs-row" role="group" aria-label="Colour">
+      ${INKS.map(([k, l]) => html`<button type="button" class="fmt-dot ${!pen.rub && penInk() === k ? "on" : ""}" data-ink="${k}" aria-pressed="${!pen.rub && penInk() === k}" aria-label="${l} pen" title="${l}"><span class="ink-dot ink-${k}"></span></button>`)}</div>
+      <div class="cs-row" role="group" aria-label="Line and eraser">
+      ${NIBS.map(([k, l, w]) => html`<button type="button" class="${penNib()[0] === k ? "on" : ""}" data-nib="${k}" aria-pressed="${penNib()[0] === k}" aria-label="${l} line" title="${l}"><span class="nib-dot" style="--n:${w + 3}px"></span></button>`)}
+      <span class="fmt-sep"></span>
+      <button type="button" class="${pen.rub ? "on" : ""}" data-rub aria-pressed="${!!pen.rub}" title="Rub out whole strokes">Eraser</button>
+      <button type="button" data-pen-done>Done</button></div>`);
+  }
+  on(penEl, "pointerdown", "button", (e) => e.preventDefault()); // focus stays on the board, so Esc and Ctrl+Z work
+  on(penEl, "click", "button", (e, b) => {
+    if (b.hasAttribute("data-pen-done")) { setMode(null); return; }
+    if (b.hasAttribute("data-rub")) pen.rub = !pen.rub;
+    if (b.dataset.ink) { pen.c = b.dataset.ink; pen.rub = false; }
+    if (b.dataset.nib) { pen.nib = b.dataset.nib; pen.rub = false; }
+    try { localStorage.setItem("research.board-pen", JSON.stringify({ c: pen.c, nib: pen.nib })); } catch { /* per-device convenience only */ }
+    renderPen();
+  });
+  // Saves wait their turn, so quick strokes and rubs each build on the one before.
+  const inkSoon = (fn) => { inking = inking.then(fn).catch((err) => { console.error(err); toast("That stroke couldn't be saved.", { error: true }); }); };
+  const worldPt = (e) => { const w = toWorld(e.clientX, e.clientY); return [w.x, w.y]; };
+  function inkDown(e) {
+    const rub = !!pen.rub || (e.buttons & 32) === 32; // a pen's own eraser end rubs out too
+    gesture = { type: "ink", rub, x0: e.clientX, y0: e.clientY, pts: [worldPt(e)], w: penNib()[2] / cam.z, c: penInk() };
+    if (rub) { history.cut(); rubAt(gesture.pts[0]); return; }
+    gesture.path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+    gesture.path.setAttribute("class", `ink-${gesture.c}`);
+    gesture.path.setAttribute("stroke-width", gesture.w);
+    gesture.path.setAttribute("d", pathOf(gesture.pts));
+    inkEl.append(gesture.path);
+  }
+  function inkMove(e) {
+    const g = gesture;
+    const more = e.getCoalescedEvents?.() || [];
+    for (const ev of more.length ? more : [e]) {
+      const p = worldPt(ev), last = g.pts.at(-1);
+      const far = Math.hypot(p[0] - last[0], p[1] - last[1]) * cam.z;
+      if (far < 1.5) continue;
+      // Rubbing out fast still catches what lies between two reports of the pointer.
+      if (g.rub) for (let i = 1, n = Math.ceil(far / 6); i <= n; i++) rubAt([last[0] + ((p[0] - last[0]) * i) / n, last[1] + ((p[1] - last[1]) * i) / n]);
+      g.pts.push(p);
+    }
+    g.path?.setAttribute("d", pathOf(g.pts));
+  }
+  function inkUp(g) {
+    if (g.rub) return;
+    const pts = simplify(g.pts, 0.5 / cam.z);
+    const gap = 400 / cam.z;
+    const to = inkId;
+    inkSoon(async () => {
+      try {
+        const cur = live(ctx.store.get(inkId || to));
+        const base = cur && sameDrawing(cur, pts, gap) ? cur : null;
+        const next = addStroke(base, pts, { c: g.c, w: g.w });
+        history.cut();
+        if (base) await st.put({ ...base, ...next, updated: now() });
+        else {
+          const pin = makePin({ board: boardId, kind: "drawing", ...next }, { now: now() });
+          await st.put(pin);
+          if (mode === "draw") inkId = pin.id;
+        }
+        history.cut();
+      } finally { g.path.remove(); }
+    });
+  }
+  function rubAt(pt) {
+    const r = 8 / cam.z;
+    const hit = (p) => p.kind === "drawing" && pt[0] > p.x - r && pt[1] > p.y - r && pt[0] < p.x + p.w + r && pt[1] < p.y + p.h + r;
+    if (!parts.pins.some(hit)) return;
+    inkSoon(async () => {
+      for (const q of parts.pins.filter(hit)) {
+        const cur = live(ctx.store.get(q.id));
+        const next = cur && eraseAt(cur, pt, r);
+        if (!next) continue;
+        if (next.strokes.length) { await st.put({ ...cur, ...next, updated: now() }); continue; }
+        for (const s of [...parts.strings, ...(parts.arrows || [])].filter((x) => x.from === cur.id || x.to === cur.id)) await st.remove(s.id, { reason: "pin removed" });
+        await st.remove(cur.id, { reason: "rubbed out" });
+      }
+    });
   }
 
   // ---- actions
@@ -1665,7 +1800,15 @@ export async function mount(el, ctx, route, ui) {
   // "Keep tidy" on a frame does it again whenever something in it changes, on any device.
   function tidyPlan(f) {
     const pins = allPins();
-    const kids = pins.filter((c) => c.id !== f.id && framesOf(c, pins)[0]?.id === f.id);
+    const inside = pins.filter((c) => c.id !== f.id && framesOf(c, pins)[0]?.id === f.id);
+    // Something drawn over a card goes where the card goes; a drawing on its own is packed like a card.
+    const over = new Map();
+    for (const d of inside.filter((c) => c.kind === "drawing")) {
+      const x = d.x + d.w / 2, y = d.y + d.h / 2;
+      const host = inside.find((c) => c.kind !== "drawing" && x > c.x && x < c.x + c.w && y > c.y && y < c.y + c.h);
+      if (host) over.set(d.id, host.id);
+    }
+    const kids = inside.filter((c) => !over.has(c.id));
     const { moves, size } = tidyFrame(f, kids);
     const out = new Map();
     for (const [id, to] of Object.entries(moves)) {
@@ -1677,6 +1820,10 @@ export async function mount(el, ctx, route, ui) {
           out.set(c.id, { ...c, x: c.x + to.x - q.x, y: c.y + to.y - q.y });
         }
       }
+    }
+    for (const [id, host] of over) {
+      const to = moves[host], h = pinById(host), d = pinById(id);
+      if (to && h && d) out.set(id, { ...d, x: d.x + to.x - h.x, y: d.y + to.y - h.y });
     }
     if (size) out.set(f.id, { ...(out.get(f.id) || f), ...size });
     return [...out.values()];
@@ -1753,6 +1900,7 @@ export async function mount(el, ctx, route, ui) {
     if (!p) return;
     if (p.kind === "frame") return editFrame(p);
     if (p.kind === "diagram") return editDiagram(p);
+    if (p.kind === "drawing") { if (mode !== "draw") setMode("draw"); inkId = p.id; return; } // carry on drawing it
     if (p.kind === "note" && inlineNotesEnabled()) return startInlineEdit(id);
     const isNote = p.kind === "note";
     const res = await sheet({
@@ -1976,11 +2124,40 @@ export async function mount(el, ctx, route, ui) {
 
   // Pictures: each becomes an image source in your library (filed, not in the
   // Deposit) and is pinned here at its own shape. Paste or drop works too.
-  async function addImagePins(files) {
+  async function addImagePins(files, { at = null } = {}) {
     if (!files.length) return;
     const saved = await saveImages(ctx, files, { status: "filed" });
-    for (const s of saved) { sourcesById[s.id] = s; await addPin({ kind: "source", source: s.id, title: s.title, ...imagePinSize(s) }, { near: selected }); }
+    for (const s of saved) { sourcesById[s.id] = s; await addPin({ kind: "source", source: s.id, title: s.title, ...imagePinSize(s) }, { near: selected, at }); at = null; }
     if (saved.length) toast(saved.length === 1 ? "Picture pinned — tap its caption to rename it in Research" : `${saved.length} pictures pinned`, { timeout: 3500 });
+  }
+
+  // Any file: a picture is pinned as a picture; anything else is kept as it is, in your library, with a card that opens it.
+  async function addFilePins(files, { at = null } = {}) {
+    const pictures = files.filter((f) => f.type.startsWith("image/"));
+    const others = files.filter((f) => !f.type.startsWith("image/"));
+    if (pictures.length) { await addImagePins(pictures, { at }); at = null; }
+    const failed = [];
+    let n = 0;
+    for (const f of others) {
+      if (f.size > MAX_FILE) { toast(`${f.name} is too big to keep here (over 25 MB) — pin a link to it instead.`, { error: true }); continue; }
+      try {
+        const s = await saveFile(ctx, f, { status: "filed" });
+        sourcesById[s.id] = s;
+        await addPin({ kind: "source", source: s.id, title: s.title }, { near: selected, at });
+        at = null;
+        n++;
+      } catch (err) { console.error(err); failed.push(f.name); }
+    }
+    if (n) toast(n === 1 ? "File pinned" : `${n} files pinned`, { timeout: 3000 });
+    if (failed.length) toast(`Couldn't keep ${failed.join(", ")}`, { error: true });
+  }
+  function pickFiles() {
+    return new Promise((resolve) => {
+      const input = Object.assign(document.createElement("input"), { type: "file", multiple: true });
+      input.addEventListener("change", () => resolve([...(input.files || [])]), { once: true });
+      input.addEventListener("cancel", () => resolve([]), { once: true });
+      input.click();
+    });
   }
 
   async function addCardPin() {
@@ -2318,8 +2495,8 @@ export async function mount(el, ctx, route, ui) {
   let mouseAt = null;
   vp.addEventListener("pointermove", (e) => { mouseAt = e.pointerType === "mouse" ? { x: e.clientX, y: e.clientY } : null; });
   vp.addEventListener("pointerleave", () => { mouseAt = null; });
-  async function addLinkPins(urls) {
-    let at = mouseAt ? toWorld(mouseAt.x, mouseAt.y) : null;
+  async function addLinkPins(urls, spot = null) {
+    let at = spot || (mouseAt ? toWorld(mouseAt.x, mouseAt.y) : null);
     let last = null;
     for (const url of urls) { last = (await addPin({ kind: "link", url }, last ? { near: last } : { at })).id; at = null; }
     toast(urls.length === 1 ? "Link pinned" : `${urls.length} links pinned`);
@@ -2327,8 +2504,8 @@ export async function mount(el, ctx, route, ui) {
   }
   const onPaste = (e) => {
     if (e.target.closest?.("input, textarea, [contenteditable]") || document.querySelector("dialog[open]")) return;
-    const imgs = imagesFrom(e.clipboardData);
-    if (imgs.length) { e.preventDefault(); addImagePins(imgs); return; }
+    const files = [...(e.clipboardData?.files || [])];
+    if (files.length) { e.preventDefault(); addFilePins(files); return; }
     const urls = pastedLinks(e.clipboardData?.getData("text/plain"));
     if (urls.length) { e.preventDefault(); addLinkPins(urls); }
   };
@@ -2336,8 +2513,36 @@ export async function mount(el, ctx, route, ui) {
   ui.cleanup(() => document.removeEventListener("paste", onPaste));
   // The right button draws frames here, so the browser's own menu stays away (except in a text field).
   vp.addEventListener("contextmenu", (e) => { if (!e.target.closest("input, textarea, [contenteditable]")) e.preventDefault(); });
-  vp.addEventListener("dragover", (e) => { if ([...(e.dataTransfer?.items || [])].some((i) => i.type.startsWith("image/"))) e.preventDefault(); });
-  vp.addEventListener("drop", (e) => { const imgs = imagesFrom(e.dataTransfer); if (imgs.length) { e.preventDefault(); addImagePins(imgs); } });
+  // Drop any file, or a link, anywhere on the page: it's pinned where you let go. The whole page listens, because a
+  // file dropped just off the board would otherwise make the browser leave the page to show it.
+  const carries = (e) => { const t = [...(e.dataTransfer?.types || [])]; return t.includes("Files") || (t.includes("text/uri-list") && !typing(e.target)); };
+  const dropLook = (yes) => vp.classList.toggle("dropping", yes);
+  const onDragOver = (e) => {
+    if (!carries(e)) return;
+    e.preventDefault();
+    const ok = !document.querySelector("dialog[open]");
+    e.dataTransfer.dropEffect = ok ? "copy" : "none";
+    dropLook(ok);
+  };
+  const onDragLeave = (e) => { if (!e.relatedTarget) dropLook(false); };
+  const onDrop = (e) => {
+    dropLook(false);
+    if (!carries(e)) return;
+    e.preventDefault();
+    if (document.querySelector("dialog[open]")) return;
+    const at = e.target.closest?.("#cork-vp") ? toWorld(e.clientX, e.clientY) : null;
+    // A folder arrives looking like an empty file, so it's told apart here, while the browser still says.
+    const folders = [...(e.dataTransfer.items || [])].map((i) => i.webkitGetAsEntry?.()).filter((x) => x?.isDirectory).map((x) => x.name);
+    const files = [...(e.dataTransfer.files || [])].filter((f) => !folders.includes(f.name));
+    if (folders.length) toast("A folder can't be pinned. Open it and drop the files inside.", { error: true });
+    if (files.length) { addFilePins(files, { at }); return; }
+    const urls = folders.length ? [] : pastedLinks(e.dataTransfer.getData("text/uri-list").split(/\r?\n/).filter((l) => !l.startsWith("#")).join("\n"));
+    if (urls.length) addLinkPins(urls, at);
+  };
+  const dropWires = [["dragover", onDragOver], ["dragleave", onDragLeave], ["drop", onDrop]];
+  for (const [t, f] of dropWires) document.addEventListener(t, f);
+  ui.cleanup(() => { for (const [t, f] of dropWires) document.removeEventListener(t, f); });
+  on(pinsEl, "click", "[data-open-file]", (e, b) => { e.stopPropagation(); openKept(ctx, b.dataset.openFile, b.dataset.name); });
   ui.onAction((e, b) => { if (b.dataset.act === "curator") openCurator(); if (b.dataset.act === "board-menu") boardMenu(); });
   // One "Add" button in the dock, with the six things you can add in a small menu.
   const addBtn = el.querySelector('[data-tool="add"]');
@@ -2359,11 +2564,12 @@ export async function mount(el, ctx, route, ui) {
     if (t === "note") addNote();
     if (t === "card") addCardPin();
     if (t === "source") addSourcePin();
-    if (t === "image") pickImages().then(addImagePins);
+    if (t === "image") pickImages().then((f) => addImagePins(f));
+    if (t === "file") pickFiles().then((f) => addFilePins(f));
     if (t === "diagram") addDiagram();
     if (t === "question") addQuestion();
     if (t === "next-question") nextQuestion();
-    if (t === "frame" || t === "string" || t === "arrow") setMode(t);
+    if (t === "frame" || t === "string" || t === "arrow" || t === "draw") setMode(t);
     if (t === "board") boardMenu();
     if (t === "style") toggleStyle();
     if (t === "fit") fit();

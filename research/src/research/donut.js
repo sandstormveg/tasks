@@ -16,7 +16,7 @@ import { capture, addSheet } from "./ui.js";
 import { saveImages } from "./images.js";
 import { videoArchiveRoute } from "./video-routing.js";
 
-const MAX_FILE = 25 * 1024 * 1024; // the sync repo holds files; keep them reasonable
+export const MAX_FILE = 25 * 1024 * 1024; // the sync repo holds files; keep them reasonable
 const TEXT_FILE = /^text\/|\/(json|xml|markdown)$/;
 
 /** Store a file as it is in the sync folder; returns its media item. */
@@ -24,13 +24,14 @@ async function keepFile(ctx, file) {
   const now = ctx.now();
   const id = newId("m", now);
   const ext = MIME_EXT[file.type] || (/\.([a-z0-9]{1,5})$/i.exec(file.name || "")?.[1] || "bin").toLowerCase();
-  const path = mediaPath(now.slice(0, 10), id, ext);
+  // A media path ending in .md never syncs (those are for records), so a Markdown file is kept as .txt; its own name stays.
+  const path = mediaPath(now.slice(0, 10), id, ext === "md" ? "txt" : ext);
   await ctx.store.putBlob(path, file, { mime: file.type || "application/octet-stream" });
   return { id, type: "file", mime: file.type || undefined, path, size: file.size, original_name: file.name || undefined };
 }
 
 /** Keep a file that isn't a picture as it is, as a source of its kind (a PDF is a paper). */
-async function saveFile(ctx, file, fields = {}) {
+export async function saveFile(ctx, file, fields = {}) {
   const title = String(file.name || "File").replace(/\.[a-z0-9]{1,5}$/i, "").replace(/[_]+/g, " ").trim() || "File";
   const media = [await keepFile(ctx, file)];
   return ctx.store.put(makeSource({ ...fields, kind: kindOfFile(file.type, file.name), title, media }, { now: ctx.now(), device: ctx.deviceName(), via: "app" }));

@@ -30,6 +30,7 @@ export const PIN_KINDS = {
   diagram: "Diagram",
   question: "Question",
   pr: "Pull request",
+  drawing: "Drawing",
   frame: "Frame",
 };
 
@@ -128,6 +129,7 @@ export function makePin(fields = {}, { now, author = "self" } = {}) {
     url: fields.url || undefined,
     address: cleanAddress(fields.address),
     ...(kind === "question" ? questionFields(fields) : {}),
+    ...(kind === "drawing" ? { view: fields.view, strokes: fields.strokes } : {}), // src/core/drawing.js
     author,
     created: now,
     updated: now,

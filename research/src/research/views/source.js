@@ -15,6 +15,7 @@ import { portrait } from "../../ui/companion.js";
 import { tagInput, deleteSource, mdHead, mdPreview, writingBox } from "../ui.js";
 import { imageOf } from "../images.js";
 import { attachFiles } from "../donut.js";
+import { openKept } from "../files.js";
 
 const metaLine = (s) => [s.site, formatAuthors(s.authors), s.year, KINDS[s.kind]].filter(Boolean).join(" · ");
 // What a field shows for a stored value (the inverse of valueOf below).
@@ -83,13 +84,7 @@ export async function mount(el, ctx, route, ui) {
   ctx.media.hydrate(el);
   el.querySelector("[data-act=zoom]")?.addEventListener("click", (e) => e.currentTarget.classList.toggle("full"));
   // A kept file opens from this device's copy (fetched from the data repo the first time on a new device).
-  on(el, "click", "[data-file]", async (e, b) => {
-    const u = await ctx.media.url(b.dataset.file);
-    if (!u) { toast("That file isn't on this device yet — it downloads when you're online and synced.", { error: true }); return; }
-    const a = Object.assign(document.createElement("a"), { href: u, target: "_blank", rel: "noopener", download: b.dataset.name || "" });
-    if (/^(application\/pdf|image\/|text\/|audio\/|video\/)/.test(ctx.store.blobMeta.get(b.dataset.file)?.mime || "")) a.removeAttribute("download");
-    a.click();
-  });
+  on(el, "click", "[data-file]", (e, b) => openKept(ctx, b.dataset.file, b.dataset.name));
 
   for (const t of el.querySelectorAll("textarea")) autosize(t);
 
