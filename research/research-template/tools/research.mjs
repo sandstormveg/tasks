@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Research tool — bundled from sandstormveg/Journal_system (tools/research.mjs). inputs:58122d8a9a66155c
+// Research tool — bundled from sandstormveg/Journal_system (tools/research.mjs). inputs:12e43ebc9478253d
 // Do not edit here; rebuild with `npm run bundle-cli` in the app repository.
 
 // tools/research.mjs

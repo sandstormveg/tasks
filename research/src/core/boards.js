@@ -287,6 +287,22 @@ export function boardParts(records, boardId) {
   return { pins, strings: strings.filter(both), arrows: arrows.filter(both) };
 }
 
+/**
+ * When each board last changed, as { board id → time in ms }: the board itself or anything pinned or tied on it.
+ * Compared as times, not text: devices and agents write different time zones. A clock running ahead counts as now,
+ * so one wrong date can't hold a board at the top.
+ */
+export function boardChanges(records, now = Date.now()) {
+  const out = new Map();
+  for (const r of records) {
+    const id = r.deleted ? null : r.type === "board" ? r.id : ["pin", "string", "arrow"].includes(r.type) ? r.board : null;
+    if (!id) continue;
+    const t = Math.min(now, Math.max(Date.parse(r.updated) || 0, Date.parse(r.created) || 0));
+    if (t > (out.get(id) || 0)) out.set(id, t);
+  }
+  return out;
+}
+
 export function boardSummary(parts) {
   const items = parts.pins.filter((p) => p.kind !== "frame");
   const linked = new Set(parts.strings.flatMap((s) => [s.from, s.to]));

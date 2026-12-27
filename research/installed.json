@@ -1,5 +1,5 @@
 {
- "source": "sandstormveg/Journal_system@4cc5f354f776",
+ "source": "sandstormveg/Journal_system@705467648732",
  "files": [
   "data-template/.claude/skills/journal-steward/SKILL.md",
   "data-template/.gitattributes",
@@ -82,6 +82,7 @@
   "src/core/sources.js",
   "src/core/stats.js",
   "src/core/textformat.js",
+  "src/core/video-sort.js",
   "src/core/voicepack.js",
   "src/core/writing.js",
   "src/core/youtube.js",

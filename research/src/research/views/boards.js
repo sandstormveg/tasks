@@ -10,14 +10,17 @@
 
 import { html, raw, on, promptSheet } from "../../ui/dom.js";
 import { icon } from "../../ui/icons.js";
-import { makeBoard, boardParts, boardSummary, boardPreview, isOpenQuestion } from "../../core/boards.js";
+import { makeBoard, boardParts, boardChanges, boardSummary, boardPreview, isOpenQuestion } from "../../core/boards.js";
 
 const VIEW_KEY = "research.boards-view";
 const loadView = () => { try { return { preview: true, desc: true, sort: "updated", ...JSON.parse(localStorage.getItem(VIEW_KEY) || "{}") }; } catch { return { preview: true, desc: true, sort: "updated" }; } };
+// When a board last changed: anything on it, not only its name (`changed` comes from boardChanges).
+const changedAt = (x) => x.changed || Date.parse(x.b.updated) || 0;
+const ago = (t, now) => { const m = Math.round((now - t) / 60000); return m < 1 ? "just now" : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : new Date(t).toLocaleDateString(undefined, { day: "numeric", month: "short" }); };
 // How the list is sorted, remembered on this device. Ties fall back to the most recently updated.
 const SORTS = {
-  updated: { label: "Recently updated", key: (x) => String(x.b.updated || ""), desc: true },
-  created: { label: "Recently created", key: (x) => String(x.b.created || ""), desc: true },
+  updated: { label: "Recently updated", key: (x) => changedAt(x), desc: true },
+  created: { label: "Recently created", key: (x) => Date.parse(x.b.created) || 0, desc: true },
   name: { label: "Name", key: (x) => String(x.b.title || "").toLocaleLowerCase(), desc: false },
   pins: { label: "Most pins", key: (x) => x.sum.pins, desc: true },
   red: { label: "Most red string", key: (x) => x.sum.red, desc: true },
@@ -28,7 +31,7 @@ export function sortBoards(list, sort) {
   const cmp = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
   return [...list].sort((x, y) => (y.b.game ? 1 : 0) - (x.b.game ? 1 : 0)
     || (s.desc ? cmp(s.key(y), s.key(x)) : cmp(s.key(x), s.key(y)))
-    || cmp(String(y.b.updated || ""), String(x.b.updated || "")));
+    || cmp(changedAt(y), changedAt(x)));
 }
 const saveView = (v) => { try { localStorage.setItem(VIEW_KEY, JSON.stringify(v)); } catch { /* per-device convenience only */ } };
 
@@ -57,9 +60,11 @@ export async function mount(el, ctx, route, ui) {
 
   function render() {
     const records = ctx.records();
+    const changes = boardChanges(records);
+    const now = Date.now();
     const pieces = Object.fromEntries(ctx.pieces().map((p) => [p.id, p]));
     const showGame = !!ctx.settings().showGameBoard;
-    const boards = sortBoards(ctx.boards().filter((b) => (onlyPrimer ? b.mindprimer || b.game : !b.game || showGame)).map((b) => { const parts = boardParts(records, b.id); return { b, parts, sum: boardSummary(parts), open: parts.pins.filter(isOpenQuestion).length }; }), view.sort);
+    const boards = sortBoards(ctx.boards().filter((b) => (onlyPrimer ? b.mindprimer || b.game : !b.game || showGame)).map((b) => { const parts = boardParts(records, b.id); return { b, parts, changed: changes.get(b.id), sum: boardSummary(parts), open: parts.pins.filter(isOpenQuestion).length }; }), view.sort);
     el.innerHTML = String(boards.length
       ? html`${onlyPrimer ? "" : html`<p class="small muted list-hint">Red string is a connection you've noticed but not worked out yet. Synthesise it and it turns to thread.</p>
         <div class="row wrap board-view-opts">
@@ -68,11 +73,11 @@ export async function mount(el, ctx, route, ui) {
           <a class="chip" href="#/boards?mindprimer=1">◈ MindPrimer only</a>
           <label class="board-sort"><span class="small muted">Sort</span> <select class="input small" data-sort aria-label="Sort boards">${Object.entries(SORTS).map(([k, v]) => html`<option value="${k}" ${view.sort === k ? "selected" : ""}>${v.label}</option>`)}</select></label>
         </div>`}
-        <div class="board-grid ${view.preview ? "" : "no-preview"}">${boards.map(({ b, parts, sum, open }) => html`<a class="board-tile" href="#/board/${b.id}">
+        <div class="board-grid ${view.preview ? "" : "no-preview"}">${boards.map(({ b, parts, sum, open, changed }) => html`<a class="board-tile" href="#/board/${b.id}">
           <div class="board-tile-cork">${view.preview ? raw(previewSvg(boardPreview(parts))) : ""}<span class="bt-pins">${sum.pins}</span>${sum.red ? html`<span class="bt-red">〰 ${sum.red}</span>` : ""}${sum.synthesised ? html`<span class="bt-syn">━ ${sum.synthesised}</span>` : ""}${open ? html`<span class="bt-q" title="${open} question${open === 1 ? "" : "s"} waiting for your answer">? ${open}</span>` : ""}
             ${b.game ? html`<span class="bt-game" title="The game's board: its people and your agents post here">🎮 Game</span>` : b.mindprimer && !onlyPrimer ? html`<span class="bt-primer on" title="Shown in MindPrimer. Change it in the board's settings">◈</span>` : ""}</div>
           <div class="board-tile-title">${b.title}</div>
-          ${view.desc ? html`<div class="src-meta">${[b.piece && pieces[b.piece] ? `for “${pieces[b.piece].title}”` : "", b.about, b.author && b.author !== "self" ? "kept by Claude" : ""].filter(Boolean).join(" · ")}</div>` : ""}
+          ${view.desc ? html`<div class="src-meta">${[b.piece && pieces[b.piece] ? `for “${pieces[b.piece].title}”` : "", b.about, b.author && b.author !== "self" ? "kept by Claude" : "", view.sort === "updated" && changed ? `changed ${ago(changed, now)}` : ""].filter(Boolean).join(" · ")}</div>` : ""}
         </a>`)}</div>`
       : onlyPrimer ? html`<div class="empty"><h3>No boards in MindPrimer yet</h3><p>Switch on ◈ MindPrimer on a board in <a href="#/boards">Boards</a> to show it here.</p></div>`
       : html`<div class="empty">${raw(icon("map"))}<h3>No boards yet</h3><p>A board is a corkboard for one question or project: pin notes, sources and Infodex cards, and tie red string between what connects.</p><p><button class="btn primary" data-act-inline="new">${raw(icon("plus"))}New board</button></p></div>`);

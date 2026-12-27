@@ -64,7 +64,7 @@ export const imageOf = (s) => (s?.kind === "image" && s.media?.find((m) => m.typ
 export function imagePinSize(s, width = 260) {
   const m = imageOf(s);
   const ratio = m?.width && m?.height ? m.height / m.width : 0.75;
-  return { w: width, h: Math.round(Math.min(2.2, Math.max(0.35, ratio)) * width) + 34 };
+  return { w: width, h: Math.round(Math.min(2.2, Math.max(0.35, ratio)) * (width - 8)) + 22 };
 }
 
 /** Open a file picker for pictures; resolves with the chosen files (empty if none). */

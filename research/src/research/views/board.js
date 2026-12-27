@@ -203,6 +203,15 @@ export async function mount(el, ctx, route, ui) {
   const live = (r) => (r && !r.deleted ? r : null);
   // A drag or resize moves the pins on screen before it saves, so it passes in what they were when it
   // began (`before`); otherwise "before" is read from the store.
+  // Taking something off leaves nothing behind to date the change by, so the board itself is marked as changed
+  // (at most once a minute): the Boards page sorts by it.
+  let touched = 0;
+  const touchBoard = async () => {
+    const b = live(ctx.store.get(boardId));
+    if (!b || Date.now() - touched < 60000) return;
+    touched = Date.now();
+    await ctx.store.put({ ...b, updated: ctx.now() });
+  };
   const st = {
     async put(rec, opts, given) {
       const before = given || live(ctx.store.get(rec.id));
@@ -221,7 +230,7 @@ export async function mount(el, ctx, route, ui) {
     async remove(id, opts) {
       const before = live(ctx.store.get(id));
       const out = await ctx.store.remove(id, opts);
-      if (before && TRACKED.has(before.type)) history.record(id, before, null);
+      if (before && TRACKED.has(before.type)) { history.record(id, before, null); await touchBoard(); }
       renderUndo();
       return out;
     },
@@ -410,7 +419,7 @@ export async function mount(el, ctx, route, ui) {
     if (p.kind === "source" && imageOf(sourcesById[p.source])) {
       const s = sourcesById[p.source], m = imageOf(s);
       return html`${by}<img class="pin-img" draggable="false" data-media="${lod >= 2 ? m.path : m.thumb || m.path}" data-fallback="${m.path}" alt="${s.title || ""}">
-        <div class="pin-caption">${s.title || p.title || "Picture"}${lod >= 2 ? html` · <a href="#/source/${p.source}" class="pin-open">Open</a>` : ""}</div>`;
+        <div class="pin-caption"><span>${s.title || p.title || "Picture"}</span>${lod >= 2 ? html`<a href="#/source/${p.source}" class="pin-open">Open</a>` : ""}</div>`;
     }
     const video = videoOf(p);
     if (video) return videoInner(p, lod, by, video);

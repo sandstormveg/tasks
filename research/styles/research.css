@@ -10,6 +10,22 @@
 .video-card img { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: cover; background: var(--surface-2); }
 .video-card div { display: grid; gap: 5px; padding: 12px; }
 .video-card span, .video-card small { color: var(--ink-2); }
+.video-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 14px; }
+.video-tools [hidden], .video-tools[hidden], .video-bulk[hidden] { display: none; }
+.video-tools > input { flex: 1 1 200px; min-width: 0; }
+.video-tools > select { flex: 0 1 auto; width: auto; }
+.video-tools > .chips { flex: 1 0 100%; min-width: 0; }
+.video-bulk { position: sticky; top: 8px; z-index: 3; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 14px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
+.video-bulk .spacer, .video-detail-head .spacer { flex: 1; }
+.video-item { position: relative; display: grid; min-width: 0; }
+.video-item.watched .video-card img { opacity: .45; }
+.video-item.picked .video-card { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent); }
+.video-acts { position: absolute; top: 6px; right: 6px; display: flex; gap: 4px; }
+.video-act { display: grid; place-items: center; width: 34px; height: 34px; padding: 0; border: 0; border-radius: 9px; background: rgba(0, 0, 0, .68); color: #fff; cursor: pointer; }
+.video-act svg { width: 17px; height: 17px; }
+.video-act:hover { background: #000; }
+.video-act.on { color: #ffd166; }
+.video-pick { position: absolute; top: 10px; left: 10px; width: 24px; height: 24px; margin: 0; accent-color: var(--accent); cursor: pointer; }
 .video-detail-head, .video-panel-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .video-player { width: 100%; aspect-ratio: 16 / 9; overflow: hidden; border-radius: 12px; background: #090909; }
 .video-player iframe { display: block; width: 100%; height: 100%; border: 0; }

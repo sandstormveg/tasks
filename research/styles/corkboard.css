@@ -417,8 +417,9 @@ body.board-mode .content { max-width: none; padding: 0; }
 .ix-subhead { font-weight: 700; margin-bottom: 0.2em; }
 
 /* A picture pinned to the board: the image at its own shape, a caption under it. */
-.pin .pin-body:has(> .pin-img) { padding: 16px 7px 6px; display: flex; flex-direction: column; gap: 5px; }
-.pin .pin-img { flex: 1; min-height: 0; width: 100%; object-fit: contain; border-radius: 3px; background: rgba(0, 0, 0, .04); pointer-events: none; user-select: none; }
+/* A picture card is nearly all picture: a thin edge, and one small line of details. */
+.pin .pin-body:has(> .pin-img), .cork.t-studio .pin .pin-body:has(> .pin-img) { padding: 4px 4px 3px; display: flex; flex-direction: column; gap: 2px; }
+.pin .pin-img { flex: 1; min-height: 0; width: 100%; object-fit: contain; border-radius: 3px; pointer-events: none; user-select: none; }
 /* A YouTube video: its picture takes the room its name and any note leave, and never less than half the card. */
 .pin .pin-body:has(> .vid-pic), .cork.t-studio .pin .pin-body:has(> .vid-pic) { padding: 16px 7px 7px; display: flex; flex-direction: column; gap: 5px; }
 .cork.t-studio .pin .pin-body:has(> .vid-pic) { padding-top: 7px; }
@@ -431,7 +432,9 @@ body.board-mode .content { max-width: none; padding: 0; }
 .pin:not(.fitted) .pin-body:has(> .vid-pic) > .pin-title { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; flex-shrink: 0; }
 .pin .pin-body:has(> .vid-pic) > .pin-text { overflow: hidden; }
 .pin.fitted .pin-body:has(> .vid-pic) > :is(.pin-title, .pin-text) { flex-shrink: 0; }
-.pin .pin-caption { font-size: .78rem; line-height: 1.25; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--ink-2, inherit); }
+.pin .pin-caption { display: flex; gap: 6px; flex: none; padding: 0 2px; font-size: 9.5px; line-height: 13px; color: inherit; opacity: .65; }
+.pin .pin-caption > span { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pin .pin-caption .pin-open { flex: none; font-size: inherit; margin: 0; }
 /* A note pin's text is Markdown, rendered on its face (the edit sheet is where you write it). */
 .pin-text.pin-md { white-space: normal; }
 .pin-md p, .pin-md ul, .pin-md ol, .pin-md blockquote { margin: 0 0 0.4em; }
