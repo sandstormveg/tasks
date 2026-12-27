@@ -8,10 +8,10 @@ import {
   STATUSES, KINDS, makeSource, statusPatch, formatAuthors, findDuplicate, parseShared, cleanTags, tagCounts, guessTitle, searchSources,
 } from "../core/sources.js";
 import { lookupDoi } from "./lookup.js";
-import { makePin, makeString, placeNear, defaultSize, boardParts } from "../core/boards.js";
 import { suggestHomes, homesFrom } from "../core/deposit.js";
 import { previewFor } from "../core/library-sort.js";
-import { saveImages, imageOf, imagePinSize, imagesFrom } from "./images.js";
+import { filing } from "../core/drops.js";
+import { saveImages, imageOf, imagesFrom } from "./images.js";
 import { formatted } from "../ui/textformat.js";
 import { writingBox as sharedWritingBox } from "../ui/writing.js";
 
@@ -126,25 +126,9 @@ export function homesFor(ctx, source) {
 export async function fileTo(ctx, sourceId, home) {
   const s = ctx.store.get(sourceId);
   if (!s) return null;
-  const now = ctx.now();
-  let pinId = null;
-  if (home.kind === "board") {
-    const { pins } = boardParts(ctx.records(), home.id);
-    const near = (home.near || []).map((n) => pins.find((p) => p.id === n.id)).filter(Boolean);
-    const size = imageOf(s) ? imagePinSize(s) : defaultSize("source");
-    const spot = placeNear(pins, { anchor: near[0] || null, ...size });
-    const pin = makePin({ board: home.id, kind: "source", source: s.id, title: s.title, ...spot }, { now });
-    await ctx.store.put(pin);
-    pinId = pin.id;
-    for (const n of home.near || []) {
-      if (!pins.some((p) => p.id === n.id)) continue;
-      await ctx.store.put(makeString({ board: home.id, from: pin.id, to: n.id, label: n.shared?.length ? `shares: ${n.shared.slice(0, 3).join(", ")}` : undefined }, { now }));
-    }
-  } else if (home.kind === "piece") {
-    const p = ctx.store.get(home.id);
-    if (p) await ctx.store.put({ ...p, sources: [...new Set([...(p.sources || []), s.id])], updated: now });
-  }
-  if (s.status === "inbox") await ctx.store.put({ ...ctx.store.get(s.id), ...(s.kind === "thought" ? { status: "filed" } : statusPatch(s, "to-read", now)) });
+  const { records, pin } = filing(s, home, ctx.records(), { now: ctx.now() });
+  for (const r of records) await ctx.store.put(r);
+  const pinId = pin?.id || null;
   const title = home.title || ctx.store.get(home.id)?.title || "";
   toast(home.kind === "board" ? `Pinned to “${title}”${home.near?.length ? ` with ${home.near.length} red string${home.near.length === 1 ? "" : "s"}` : ""}` : `Linked to “${title}”`, {
     action: "Open", onAction: () => ctx.navigate(home.kind === "board" ? `#/board/${home.id}?focus=${pinId}` : `#/piece/${home.id}`),

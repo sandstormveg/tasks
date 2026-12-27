@@ -1,9 +1,9 @@
 #!/usr/bin/env node
-// Research tool — bundled from sandstormveg/Journal_system (tools/research.mjs). inputs:12e43ebc9478253d
+// Research tool — bundled from sandstormveg/Journal_system (tools/research.mjs). inputs:caed4ed122f12228
 // Do not edit here; rebuild with `npm run bundle-cli` in the app repository.
 
 // tools/research.mjs
-import { readdirSync, readFileSync, statSync, writeFileSync, mkdirSync, existsSync, unlinkSync } from "node:fs";
+import { readdirSync, readFileSync, statSync, writeFileSync, mkdirSync, existsSync, unlinkSync, copyFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -1828,8 +1828,8 @@ function guessTitle(url) {
   const parts = u.pathname.split("/").filter(Boolean).map(decodeURIComponentSafe);
   const seg = [...parts].reverse().find((p) => /[a-z]{3,}/i.test(p) && !/^(index|amp|post|posts|p|article|articles|blog|news)$/i.test(p.replace(/\.\w+$/, "")));
   if (!seg) return siteOf(url);
-  const words = seg.replace(/\.(html?|php|aspx?|pdf)$/i, "").replace(/[-_+]+/g, " ").replace(/\b[0-9a-f]{8,}\b/gi, "").replace(/\s+/g, " ").trim();
-  return words ? words.charAt(0).toUpperCase() + words.slice(1) : siteOf(url);
+  const words2 = seg.replace(/\.(html?|php|aspx?|pdf)$/i, "").replace(/[-_+]+/g, " ").replace(/\b[0-9a-f]{8,}\b/gi, "").replace(/\s+/g, " ").trim();
+  return words2 ? words2.charAt(0).toUpperCase() + words2.slice(1) : siteOf(url);
 }
 function parseShared({ title = "", text: text2 = "", url = "" } = {}) {
   const link = normalizeUrl(url) || normalizeUrl(firstUrl(text2)) || normalizeUrl(firstUrl(title));
@@ -1841,6 +1841,27 @@ function parseShared({ title = "", text: text2 = "", url = "" } = {}) {
   const doi = findDoi(link || "") || findDoi(text2);
   const arxiv = findArxiv(link || "") || findArxiv(text2);
   return { url: link, title: name2, doi: doi || (arxiv ? `10.48550/arXiv.${arxiv}` : null) };
+}
+function sortDrop(input) {
+  const text2 = String(input || "").replace(/\r\n?/g, "\n").trim();
+  if (!text2) return [];
+  const lines = text2.split("\n").map((l) => l.trim()).filter(Boolean);
+  const linky = (l) => !!(firstUrl(l) || findDoi(l) || findArxiv(l));
+  if (lines.length > 1 && lines.filter(linky).length >= 2 && lines.filter(linky).length >= lines.length - 1) {
+    return lines.filter(linky).map((l) => one(l.replace(/^[-*•\d.)\s]+(?=\S)/, "")));
+  }
+  return [one(text2)];
+}
+function one(text2) {
+  const s = parseShared({ text: text2 });
+  if (s.doi) return { sort: "paper", text: text2 };
+  if (s.url) return { sort: "link", text: text2 };
+  const q2 = /^(?:>\s*|["“])([\s\S]+?)["”]?\s*(?:(?:\n|\s)[—–-]{1,2}\s*([^\n]{1,80}))?$/.exec(text2);
+  if (q2 && (text2.startsWith(">") || /["”]/.test(text2.slice(1)))) {
+    const body = q2[1].replace(/^>\s*/gm, "").replace(/["”]\s*$/, "").trim();
+    if (body) return { sort: "quote", text: body, who: q2[2]?.trim() || void 0 };
+  }
+  return { sort: "thought", text: text2 };
 }
 function cleanTag(tag) {
   return String(tag || "").trim().replace(/^#+/, "").toLowerCase().replace(/\s+/g, "-").replace(/[^\p{L}\p{N}_-]+/gu, "").replace(/^-+|-+$/g, "");
@@ -1915,12 +1936,12 @@ function sourceText(s) {
 }
 function searchSources(sources, query) {
   const loose = (t) => t.replace(/[-_]+/g, " ");
-  const words = fold(String(query || "")).split(/\s+/).filter(Boolean);
-  if (!words.length) return [];
+  const words2 = fold(String(query || "")).split(/\s+/).filter(Boolean);
+  if (!words2.length) return [];
   return sources.filter((s) => {
     if (s.deleted) return false;
     const hay = loose(fold(sourceText(s)));
-    return words.every((w2) => w2.startsWith("#") ? (s.tags || []).includes(w2.slice(1)) : hay.includes(loose(w2)));
+    return words2.every((w2) => w2.startsWith("#") ? (s.tags || []).includes(w2.slice(1)) : hay.includes(loose(w2)));
   });
 }
 function tagCounts(sources) {
@@ -2185,6 +2206,137 @@ function questionFields(fields = {}) {
   };
 }
 var isOpenQuestion = (p) => p?.type === "pin" && p.kind === "question" && !p.deleted && !p.answer;
+
+// src/core/drops.js
+var OWN = /^https?:\/\/(?:sandstormveg\.github\.io|localhost|127\.0\.0\.1)(?:[:/]|$)/i;
+var isQuotation = (from) => !!normalizeUrl(from?.url) && !OWN.test(from.url);
+function whereFrom(from) {
+  const url = normalizeUrl(from?.url);
+  return [String(from?.title || "").replace(/\s+/g, " ").trim().slice(0, 200), url].filter(Boolean).join(" \u2014 ");
+}
+var clip = (s, most, keep) => s.length > most ? `${s.slice(0, keep).replace(/\s+\S*$/, "")}\u2026` : s;
+function quoteFields({ text: text2, who }, from) {
+  const where = whereFrom(from);
+  return {
+    kind: "thought",
+    title: `\u201C${clip(text2.replace(/\s+/g, " "), 90, 87)}\u201D`,
+    authors: who ? [who] : void 0,
+    quotes: [{ text: text2, ...where ? { where } : {} }],
+    site: isQuotation(from) ? siteOf(from.url) : void 0
+  };
+}
+var imageOf = (s) => s?.kind === "image" && s.media?.find((m) => m.type === "photo") || null;
+function imagePinSize(s, width = 260) {
+  const m = imageOf(s);
+  const ratio = m?.width && m?.height ? m.height / m.width : 0.75;
+  return { w: width, h: Math.round(Math.min(2.2, Math.max(0.35, ratio)) * (width - 8)) + 22 };
+}
+function recordsFromDrop(drop, sources, { now, device = "", via = "clipboard" } = {}) {
+  const at = { now, device, via };
+  const known = [...sources];
+  const add = (sort, fields) => {
+    const record = makeSource({ status: "inbox", ...fields }, at);
+    known.push(record);
+    return { sort, record, existing: false };
+  };
+  if (drop.picture) {
+    const p = drop.picture;
+    const id = newId("m", now);
+    const day = String(now).slice(0, 10);
+    const ext = MIME_EXT[p.mime] || "jpg";
+    const media = { id, type: "photo", mime: p.mime || "image/jpeg", path: mediaPath(day, id, ext), thumb: mediaPath(day, id, ext, { thumb: true }), width: p.width, height: p.height };
+    const page = isQuotation(drop.from) ? String(drop.from.title || "").replace(/\s+/g, " ").trim() : "";
+    return [add("image", {
+      kind: "image",
+      title: page ? `Picture from ${clip(page, 90, 87)}` : `Picture \xB7 ${day}`,
+      media: [media],
+      site: page ? siteOf(drop.from.url) : void 0,
+      body: page ? `Copied from ${whereFrom(drop.from)}` : ""
+    })];
+  }
+  return sortDrop(drop.text).map((it) => {
+    if (it.sort === "quote" || it.sort === "thought" && isQuotation(drop.from)) return add("quote", quoteFields(it, drop.from));
+    if (it.sort === "thought") {
+      const first = it.text.split("\n")[0].trim();
+      const long = first.length > 120;
+      return add("thought", { kind: "thought", title: clip(first, 120, 117), body: long || it.text !== first ? it.text : "" });
+    }
+    const shared = parseShared({ text: it.text });
+    const old = findDuplicate(known, { url: shared.url, doi: shared.doi });
+    if (old) return { sort: "dup", record: old, existing: true };
+    return add(it.sort, { url: shared.url || `https://doi.org/${shared.doi}`, title: shared.title, doi: shared.doi || void 0 });
+  });
+}
+function filing(source, home, records, { now }) {
+  const out = [];
+  let pin = null;
+  if (home.kind === "board") {
+    const { pins } = boardParts(records, home.id);
+    const near = (home.near || []).filter((n) => pins.some((p) => p.id === n.id));
+    const size = imageOf(source) ? imagePinSize(source) : defaultSize("source");
+    const spot = placeNear(pins, { anchor: pins.find((p) => p.id === near[0]?.id) || null, ...size });
+    pin = makePin({ board: home.id, kind: "source", source: source.id, title: source.title, ...size, ...spot }, { now });
+    out.push(pin);
+    for (const n of near) out.push(makeString({ board: home.id, from: pin.id, to: n.id, label: n.shared?.length ? `shares: ${n.shared.slice(0, 3).join(", ")}` : void 0 }, { now }));
+  } else if (home.kind === "piece") {
+    const p = records.find((r) => r.id === home.id && !r.deleted);
+    if (p) out.push({ ...p, sources: [.../* @__PURE__ */ new Set([...p.sources || [], source.id])], updated: now });
+  }
+  if (source.status === "inbox") out.push({ ...source, ...source.kind === "thought" ? { status: "filed" } : statusPatch(source, "to-read", now) });
+  return { records: out, pin };
+}
+
+// src/core/deposit.js
+function words(text2) {
+  return tokenize(String(text2 || "").replace(/https?:\/\/\S+/g, (u) => u.replace(/[/.?=&_-]+/g, " ")), { minLen: 3 }).filter((t) => !STOP2.has(t) && !/^\d+$/.test(t));
+}
+function depositText(item) {
+  return [item.title, item.why, item.body, item.site, ...item.tags || [], ...(item.tags || []).map((t) => t.replace(/-/g, " "))].filter(Boolean).join(" ");
+}
+function bag(text2) {
+  const m = /* @__PURE__ */ new Map();
+  for (const w2 of words(text2)) m.set(w2, (m.get(w2) || 0) + 1);
+  return m;
+}
+function suggestHomes(item, homes, { limit = 3 } = {}) {
+  const q2 = bag(depositText(item));
+  if (!q2.size || !homes.length) return [];
+  const df = /* @__PURE__ */ new Map();
+  const bags = homes.map((h2) => bag(`${h2.title} ${h2.title} ${h2.text || ""} ${(h2.pins || []).map((p) => p.text).join(" ")}`));
+  for (const b2 of bags) for (const w2 of b2.keys()) df.set(w2, (df.get(w2) || 0) + 1);
+  const idf = (w2) => Math.log(1 + homes.length / (df.get(w2) || 1));
+  const out = [];
+  homes.forEach((h2, i) => {
+    let score = 0;
+    const shared = [];
+    for (const [w2] of q2) {
+      const n = bags[i].get(w2);
+      if (!n) continue;
+      score += idf(w2) * (1 + Math.log(n));
+      shared.push(w2);
+    }
+    if (!shared.length) return;
+    const norm = score / Math.sqrt(q2.size);
+    const near = (h2.pins || []).map((p) => {
+      const pb = bag(p.text);
+      const s = [...q2.keys()].filter((w2) => pb.has(w2));
+      return { id: p.id, score: s.reduce((a, w2) => a + idf(w2), 0), shared: s };
+    }).filter((p) => p.score > 0).sort((a, b2) => b2.score - a.score).slice(0, 2);
+    out.push({ kind: h2.kind, id: h2.id, title: h2.title, score: Math.round(norm * 100) / 100, shared: shared.sort((a, b2) => idf(b2) - idf(a)).slice(0, 5), near });
+  });
+  return out.sort((a, b2) => b2.score - a.score).slice(0, limit);
+}
+function homesFrom(records, { cards = {}, sources = {} } = {}) {
+  const homes = [];
+  const pinsBy = {};
+  for (const r of records) if (r.type === "pin" && !r.deleted && r.kind !== "frame") (pinsBy[r.board] ||= []).push({ id: r.id, text: pinText(r, { cards, sources }) });
+  for (const r of records) {
+    if (r.deleted) continue;
+    if (r.type === "board") homes.push({ kind: "board", id: r.id, title: r.title, text: `${r.about || ""} ${(r.tags || []).join(" ")}`, pins: pinsBy[r.id] || [] });
+    if (r.type === "piece") homes.push({ kind: "piece", id: r.id, title: r.title, text: String(r.body || "").slice(0, 4e3) });
+  }
+  return homes;
+}
 
 // src/core/curator.js
 var CONTRADICTS = /\b(contradict\w*|conflicts? with|refutes?|incompatible|versus|vs\.?)\b/i;
@@ -3120,7 +3272,7 @@ function searchAtlas(index, query, { limit = 12 } = {}) {
   const entries = index?.entries || [];
   const q2 = fold(String(query || "").trim()).replace(/[-_]+/g, " ");
   if (!q2) return [];
-  const words = q2.split(/\s+/).filter(Boolean);
+  const words2 = q2.split(/\s+/).filter(Boolean);
   const scored = [];
   for (const e of entries) {
     const name2 = fold(e.name).replace(/[-_]+/g, " ");
@@ -3129,7 +3281,7 @@ function searchAtlas(index, query, { limit = 12 } = {}) {
     let s = 0;
     if (name2 === q2 || id === q2) s += 100;
     else if (name2.startsWith(q2)) s += 40;
-    for (const w2 of words) {
+    for (const w2 of words2) {
       if (name2.split(" ").some((t) => t.startsWith(w2))) s += 10;
       else if (id.includes(w2)) s += 6;
       else if (rest.includes(w2)) s += 2;
@@ -3734,6 +3886,49 @@ ${rel2}`);
       print(`In the Deposit: ${line(rec)}
 ${rel2}`);
       return rec;
+    }
+    // Things copied on the owner's PC and fed to the donut there (joyvis donut/): one file of drops, sorted and
+    // filed by the same rules as the app. The owner chose each one, so a pin made here is theirs, not Claude's.
+    case "feed": {
+      const drops = JSON.parse(readFileSync(path.resolve(cwd, String(rest[0] || "")), "utf8"));
+      const all = [...records];
+      const put = (rec) => {
+        save(root, rec);
+        const i = all.findIndex((r) => r.id === rec.id);
+        if (i < 0) all.push(rec);
+        else all[i] = rec;
+      };
+      const out = drops.map((drop) => {
+        const got = recordsFromDrop(drop, all.filter((r) => r.type === "source"), { now, device: str(a.device), via: "clipboard" });
+        return got.map(({ sort, record, existing }) => {
+          if (!existing) {
+            const errors = validateRecord(record);
+            if (errors.length) throw new Error(errors.join("; "));
+            for (const [key, file] of drop.picture ? [["path", drop.picture.file], ["thumb", drop.picture.thumb]] : []) {
+              const to = path.join(root, record.media[0][key]);
+              mkdirSync(path.dirname(to), { recursive: true });
+              copyFileSync(file, to);
+            }
+            put(record);
+          }
+          const home = drop.to && homesFrom(all, { cards, sources: Object.fromEntries(all.filter((r) => r.type === "source").map((s) => [s.id, s])) }).find((h2) => h2.id === drop.to);
+          const pinned = home && all.some((r) => r.type === "pin" && r.board === home.id && r.source === record.id);
+          if (home && !pinned) {
+            const best = suggestHomes(record, [home], { limit: 1 })[0];
+            for (const r of filing(record, { kind: home.kind, id: home.id, near: best?.near || [] }, all, { now }).records) put(r);
+          }
+          return { id: record.id, sort, title: record.title || record.url, existing, home: home ? { id: home.id, kind: home.kind, title: home.title } : void 0 };
+        });
+      });
+      print(JSON.stringify(out));
+      return out;
+    }
+    // Where some words could go: the boards and pieces they share the most rare words with, best first.
+    case "homes": {
+      const text2 = a.file ? readFileSync(path.resolve(cwd, str(a.file)), "utf8") : rest.join(" ");
+      const out = suggestHomes({ title: "", body: text2 }, homesFrom(records, lookups)).map(({ kind, id, title, shared }) => ({ kind, id, title, shared }));
+      print(a.file || a.json ? JSON.stringify(out) : out.map((h2) => `${h2.title} \u2014 ${h2.shared.join(", ")}  (${h2.id})`).join("\n") || "Nothing it shares words with yet.");
+      return out;
     }
     case "boards": {
       const boards = byType("board").sort((x, y2) => String(y2.updated || "").localeCompare(String(x.updated || "")));

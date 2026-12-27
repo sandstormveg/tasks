@@ -213,6 +213,24 @@ button.tag { cursor: pointer; }
   .donut-dock { flex-direction: column; align-items: stretch; padding: 14px; }
   .donut { --d: 116px; align-self: center; }
 }
+/* ---- Copied (src/research/copied.js): what you've copied on this PC, beside the donut */
+.copied-start { margin: -4px 0 14px; }
+.copied { margin: 0 0 16px; }
+.copied header { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+.copied header h3 { margin: 0; font-size: 15px; }
+.copied .grow { flex: 1; }
+.copied-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 8px; }
+.copied-card { --k: #00e5ff; display: flex; flex-direction: column; gap: 8px; min-width: 0; padding: 10px; border-radius: 12px; background: var(--surface); border: 1px solid var(--line, transparent); border-top: 3px solid var(--k); }
+.copied-card[data-kind="words"] { --k: #ff2bd6; } .copied-card[data-kind="code"] { --k: #39ff88; } .copied-card[data-kind="picture"] { --k: #ffe600; }
+.copied-card[data-kind="files"] { --k: #ff7a1a; } .copied-card[data-kind="colour"] { --k: #7a5cff; }
+.copied-body { flex: 1; font-size: 14px; line-height: 1.4; overflow: hidden; overflow-wrap: anywhere; white-space: pre-wrap; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; }
+.copied-card[data-kind="code"] .copied-body { font-family: var(--font-mono, ui-monospace, Consolas, monospace); font-size: 12.5px; }
+.copied-body img { display: block; width: 100%; height: 84px; object-fit: cover; border-radius: 6px; background: var(--surface-2); }
+.copied-swatch { display: inline-block; width: 1.1em; height: 1.1em; margin-right: 6px; border-radius: 4px; vertical-align: -0.2em; border: 1px solid rgba(127, 127, 127, 0.5); }
+.copied-foot { display: flex; align-items: center; justify-content: space-between; gap: 6px; min-height: 30px; }
+.copied-foot > :first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.copied-done { display: inline-flex; align-items: center; gap: 4px; flex: none; }
+.copied-card.fed .copied-body { opacity: 0.65; }
 .src-file { display: inline-flex; gap: 6px; align-items: center; margin-bottom: 10px; }
 .src-files { display: flex; flex-wrap: wrap; gap: 6px; }
 .donut-held { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }

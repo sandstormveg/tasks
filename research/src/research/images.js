@@ -57,15 +57,7 @@ export async function saveImages(ctx, files, fields = {}, { via = "app" } = {}) 
   return out;
 }
 
-/** The picture of an image source (or null). */
-export const imageOf = (s) => (s?.kind === "image" && s.media?.find((m) => m.type === "photo")) || null;
-
-/** A pin's size for an image: its own shape, about 260px across, with room for a caption. */
-export function imagePinSize(s, width = 260) {
-  const m = imageOf(s);
-  const ratio = m?.width && m?.height ? m.height / m.width : 0.75;
-  return { w: width, h: Math.round(Math.min(2.2, Math.max(0.35, ratio)) * (width - 8)) + 22 };
-}
+export { imageOf, imagePinSize } from "../core/drops.js";
 
 /** Open a file picker for pictures; resolves with the chosen files (empty if none). */
 export function pickImages({ multiple = true } = {}) {

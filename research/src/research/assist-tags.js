@@ -8,7 +8,6 @@ export const ASSIST_WHO = [
   { id: "joy", name: "Joy" },
   { id: "world-director", name: "World Director" },
   { id: "sentaur", name: "Sentaur" },
-  { id: "daimon", name: "Daimon" },
 ];
 const NOT_FOR = new Set(["frame", "question", "pr"]);
 

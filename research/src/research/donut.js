@@ -10,6 +10,7 @@
 import { html, raw, toast } from "../ui/dom.js";
 import { icon } from "../ui/icons.js";
 import { sortDrop, kindOfFile, makeSource } from "../core/sources.js";
+import { quoteFields, isQuotation } from "../core/drops.js";
 import { mediaPath, MIME_EXT } from "../core/format.js";
 import { newId } from "../core/ids.js";
 import { capture, addSheet } from "./ui.js";
@@ -51,10 +52,8 @@ export async function attachFiles(ctx, source, files) {
   return media.length;
 }
 
-async function saveQuote(ctx, { text, who }, fields = {}) {
-  const short = text.length > 90 ? `${text.slice(0, 87).replace(/\s+\S*$/, "")}…` : text;
-  const rec = makeSource({ ...fields, kind: "thought", title: `“${short}”`, quotes: [{ text }], authors: who ? [who] : undefined }, { now: ctx.now(), device: ctx.deviceName(), via: "app" });
-  return ctx.store.put(rec);
+async function saveQuote(ctx, it, fields = {}, from = null) {
+  return ctx.store.put(makeSource({ ...fields, ...quoteFields(it, from) }, { now: ctx.now(), device: ctx.deviceName(), via: "app" }));
 }
 
 const NAMES = { attached: ["file attached", "files attached"], link: ["link", "links"], paper: ["paper", "papers"], quote: ["quote", "quotes"], thought: ["thought", "thoughts"], image: ["picture", "pictures"], file: ["file", "files"], dup: ["already saved", "already saved"] };
@@ -71,8 +70,9 @@ export function preview(text = "", files = []) {
 /**
  * Sort and save everything; returns { counts, saved }. With attach, the files go with what was typed:
  * they're kept on the first thing it becomes (or the one already saved), not as sources of their own.
+ * from: the page something was copied off ({ url, title }), so its words are kept as a quote from there.
  */
-export async function depositAnything(ctx, { text = "", files = [], attach = false } = {}, fields = { status: "inbox" }) {
+export async function depositAnything(ctx, { text = "", files = [], attach = false, from = null } = {}, fields = { status: "inbox" }) {
   const counts = {};
   const saved = [];
   const videos = [];
@@ -104,7 +104,7 @@ export async function depositAnything(ctx, { text = "", files = [], attach = fal
     bump("file", await saveFile(ctx, f, fields));
   }
   for (const it of sortDrop(text)) {
-    if (it.sort === "quote") { bump("quote", await saveQuote(ctx, it, fields)); continue; }
+    if (it.sort === "quote" || (it.sort === "thought" && isQuotation(from))) { bump("quote", await saveQuote(ctx, it, fields, from)); continue; }
     const { source, existing } = await capture(ctx, { text: it.text, via: "app" }, { ...fields });
     if (!source) continue;
     if (source.kind === "video") videos.push(source);
@@ -211,23 +211,25 @@ export function mountDonut(el, ctx) {
     eat(input.value.trim() ? { text: input.value, files, attach: files.length > 0 } : { files });
     show();
   };
-  async function eat(payload) {
-    if (!payload.text?.trim() && !payload.files?.length) return;
+  // stay: fed from beside the donut (copied.js), so a video doesn't take you off to its page. Returns what was kept.
+  async function eat(payload, { stay = false } = {}) {
+    if (!payload.text?.trim() && !payload.files?.length) return null;
     dock.classList.add("eating");
     try {
       const { counts, saved, videos } = await depositAnything(ctx, payload);
       const said = tally(counts);
-      if (!said) { toast("Nothing in that to save.", { error: true }); return; }
+      if (!said) { toast("Nothing in that to save.", { error: true }); return null; }
       crumbs(dock.querySelector("[data-donut-crumbs]"), NOMS[Math.floor(Math.random() * NOMS.length)]);
-      const videoRoute = videoArchiveRoute(videos[0]);
+      const videoRoute = !stay && videoArchiveRoute(videos[0]);
       if (videoRoute) {
         ctx.navigate(videoRoute);
         toast("Opened in Video archive");
         if (payload.text && payload.text === input.value) { input.value = ""; show(); }
-        return;
+        return { counts, saved };
       }
       toast(`Deposited: ${said}`, saved.length === 1 ? { action: "Open", onAction: () => ctx.navigate(`#/source/${saved[0].id}`) } : {});
       if (payload.text && payload.text === input.value) { input.value = ""; show(); }
+      return { counts, saved };
     } finally { setTimeout(() => { dock.classList.remove("eating"); dock.classList.toggle("hungry", !!input.value.trim() || held.length > 0); }, 700); }
   }
 
@@ -280,5 +282,5 @@ export function mountDonut(el, ctx) {
     if (files.length) return take(files);
     eat({ text: e.dataTransfer.getData("text/uri-list") || e.dataTransfer.getData("text/plain") });
   });
-  return { focus: () => input.focus() };
+  return { focus: () => input.focus(), eat };
 }

@@ -16,6 +16,7 @@ import { icon } from "../../ui/icons.js";
 import { tagCounts, KINDS, findSources } from "../../core/sources.js";
 import { sourceCard, moveSource, addSheet, homesFor, fileTo } from "../ui.js";
 import { mountDonut } from "../donut.js";
+import { mountCopied } from "../copied.js";
 import { libraryState, marginaliaLines, seedOf } from "../../core/companions.js";
 import { mountCompanion } from "../../ui/companion.js";
 import { mountDesk, lastSeen } from "../desk.js";
@@ -67,9 +68,9 @@ export async function mount(el, ctx, route, ui) {
   // touching what you're typing. Marginalia sits to the side (below the donut on a phone), in both the
   // Deposit and the Library, with a finder that searches everything you've kept.
   ui.wide?.(true);
-  el.innerHTML = `<div class="research-split"><div class="research-main">${mode === "inbox" ? "<div data-donut-dock></div>" : ""}<div data-list></div></div>
+  el.innerHTML = `<div class="research-split"><div class="research-main">${mode === "inbox" ? "<div data-donut-dock></div><div data-copied></div>" : ""}<div data-list></div></div>
     <aside class="research-aside" aria-label="Marginalia"><div data-companion-box></div><div data-desk></div><div data-seek></div></aside></div>`;
-  if (mode === "inbox") mountDonut(el.querySelector("[data-donut-dock]"), ctx);
+  if (mode === "inbox") mountCopied(el.querySelector("[data-copied]"), ctx, mountDonut(el.querySelector("[data-donut-dock]"), ctx), { cleanup: ui.cleanup });
   const listEl = el.querySelector("[data-list]");
   mountSeek(el.querySelector("[data-seek]"), ctx);
 
