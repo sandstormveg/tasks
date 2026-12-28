@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Research tool — bundled from sandstormveg/Journal_system (tools/research.mjs). inputs:2b3d9c2c6ce9fad4
+// Research tool — bundled from sandstormveg/Journal_system (tools/research.mjs). inputs:fb199e4c08e0d8ce
 // Do not edit here; rebuild with `npm run bundle-cli` in the app repository.
 
 // tools/research.mjs
@@ -1679,6 +1679,7 @@ function validateRecord(rec) {
       if (!rec.title) errors.push("board needs a title");
       if (rec.privacy != null && !["normal", "no-ai"].includes(rec.privacy)) errors.push(`unknown board privacy "${rec.privacy}"`);
       if (rec.archived != null && typeof rec.archived !== "boolean") errors.push("archived must be true or false");
+      if (rec.favourite != null && typeof rec.favourite !== "boolean") errors.push("favourite must be true or false");
       break;
     case "pin":
       if (!rec.board) errors.push("pin needs its board");
@@ -3951,7 +3952,7 @@ ${rel2}`);
       const boards = byType("board").sort((x, y2) => Number(boardArchived(x)) - Number(boardArchived(y2)) || String(y2.updated || "").localeCompare(String(x.updated || "")));
       const out = boards.map((b2) => ({ ...b2, summary: boardSummary(boardParts(records, b2.id)) }));
       if (a.json) return json(out);
-      const line2 = (b2) => `${b2.game ? "\u{1F3AE} " : ""}${b2.title} \u2014 ${b2.summary.pins} pins \xB7 ${b2.summary.red} red \xB7 ${b2.summary.synthesised} synthesised${b2.piece ? ` \xB7 for \u201C${findPiece(b2.piece)?.title || b2.piece}\u201D` : ""}${by(b2)}  (${b2.id})`;
+      const line2 = (b2) => `${b2.game ? "\u{1F3AE} " : ""}${b2.favourite === true ? "\u2B50 " : ""}${b2.title} \u2014 ${b2.summary.pins} pins \xB7 ${b2.summary.red} red \xB7 ${b2.summary.synthesised} synthesised${b2.piece ? ` \xB7 for \u201C${findPiece(b2.piece)?.title || b2.piece}\u201D` : ""}${by(b2)}  (${b2.id})`;
       const live2 = out.filter((b2) => !boardArchived(b2));
       const put = out.filter(boardArchived);
       const lines = live2.map(line2);

@@ -294,19 +294,28 @@ export async function mount(el, ctx, route, ui) {
     sourcesById = Object.fromEntries(ctx.sources().map((s) => [s.id, s]));
   }
   const pinById = (id) => parts.pins.find((p) => p.id === id);
-  const vpW = () => vp.clientWidth || 1200;
+  // The viewport's size, read once and kept until it resizes: reading it between pin redraws
+  // would make the browser lay the page out again for every pin.
+  let vpWH = null;
+  const vpDims = () => (vpWH ||= { w: vp.clientWidth || 1200, h: vp.clientHeight || 800 });
+  const vpW = () => vpDims().w;
   // A pin only becomes its page (and fetches anything) while it's actually on screen.
-  const onScreen = (p) => {
-    const w = vp.clientWidth || 1200;
-    const h = vp.clientHeight || 800;
+  // margin is in screens: 1 counts a pin up to one screen away on every side as near.
+  const onScreen = (p, margin = 0) => {
+    const { w, h } = vpDims();
     const x = cam.x + p.x * cam.z;
     const y = cam.y + p.y * cam.z;
-    return x < w && y < h && x + p.w * cam.z > 0 && y + p.h * cam.z > 0;
+    return x < w * (1 + margin) && y < h * (1 + margin) && x + p.w * cam.z > -w * margin && y + (p.kind === "frame" && p.collapsed ? FOLD_H : p.h) * cam.z > -h * margin;
   };
+  // A pin far off screen is drawn as an empty box (level -1): a big board then holds only the
+  // pins near what you're looking at, so moving around and saving stay quick. The pin you've
+  // picked or are writing in is always drawn.
+  const CULL = -1;
   const lodOf = (p) => {
+    if (!onScreen(p, 1) && p.id !== selected && p.id !== inlineEditId && !multi.has(p.id)) return CULL;
     let l = LOD(p.w * cam.z, vpW());
     // A pin that fills most of the screen's height is open too, even if the screen is wide and short.
-    if (l === 2 && p.h * cam.z >= (vp.clientHeight || 800) * 0.8) l = 3;
+    if (l === 2 && p.h * cam.z >= vpDims().h * 0.8) l = 3;
     return l === 3 && !onScreen(p) ? 2 : l;
   };
 
@@ -348,7 +357,7 @@ export async function mount(el, ctx, route, ui) {
   // would force the browser to lay out the page on every pointer event.
   let vpBox = null;
   const vpRect = () => (vpBox ||= vp.getBoundingClientRect());
-  const forgetBox = () => { vpBox = null; };
+  const forgetBox = () => { vpBox = null; vpWH = null; };
   window.addEventListener("resize", forgetBox);
   window.addEventListener("scroll", forgetBox, true);
   ui.cleanup(() => { window.removeEventListener("resize", forgetBox); window.removeEventListener("scroll", forgetBox, true); });
@@ -587,6 +596,11 @@ export async function mount(el, ctx, route, ui) {
   const resizable = (p) => (p.kind === "frame" && !p.collapsed) || p.kind === "note" || p.kind === "diagram" || p.kind === "drawing" || p.kind === "question" || p.kind === "pr" || p.kind === "quote" || p.kind === "link" || p.kind === "source";
   const MIN = { frame: [220, 140], note: [120, 80], diagram: [180, 120], drawing: [20, 20] };
 
+  // What a pin's drawing comes from; when none of it has changed, the pin isn't drawn again.
+  // drawEpoch covers what every pin draws from at once (the fonts, an Atlas entry arriving).
+  let drawEpoch = 0;
+  const drawSig = (p, lod) => [p, lod, p.card ? cardsById[p.card] : null, p.source ? sourcesById[p.source] : null, p.about ? !!pinById(p.about) : null, ctx.store.getKv("settings"), drawEpoch];
+  const sameSig = (a, b) => !!a && a.length === b.length && a.every((x, i) => x === b[i]);
   function renderPin(p) {
     let node = pinEls.get(p.id);
     if (!node) {
@@ -596,12 +610,23 @@ export async function mount(el, ctx, route, ui) {
       pinsEl.appendChild(node);
     }
     const lod = inlineEditId === p.id ? Math.max(1, lodOf(p)) : lodOf(p);
-    node.className = `pin pin-${p.kind}${p.color ? ` c-${p.color}` : ""}${styleClasses(p)}${selected === p.id || (multi.size > 1 && multi.has(p.id)) ? " sel" : ""}${lifted.has(p.id) ? " lift" : ""}${flash.has(p.id) ? " flash" : ""}${p.kind === "question" ? `${p.answer ? " q-done" : " q-open"}${p.about ? " q-about" : ""}` : ""}${p.kind === "frame" && p.collapsed ? " folded" : ""}${isClaude(p.author) ? " by-claude" : ""}`;
+    const cls = `pin pin-${p.kind}${p.color ? ` c-${p.color}` : ""}${styleClasses(p)}${selected === p.id || (multi.size > 1 && multi.has(p.id)) ? " sel" : ""}${lifted.has(p.id) ? " lift" : ""}${flash.has(p.id) ? " flash" : ""}${p.kind === "question" ? `${p.answer ? " q-done" : " q-open"}${p.about ? " q-about" : ""}` : ""}${p.kind === "frame" && p.collapsed ? " folded" : ""}${isClaude(p.author) ? " by-claude" : ""}${lod === CULL ? " culled" : ""}`;
+    const css = `left:${p.x}px;top:${p.y}px;width:${p.w}px;height:${p.collapsed && p.kind === "frame" ? FOLD_H : p.h}px;--tilt:${p.kind === "frame" || p.kind === "diagram" || p.kind === "drawing" ? 0 : tiltOf(p.id)}deg`;
+    // Nothing it draws from has changed: leave the pin as it is. Redrawing every pin's words on
+    // each save or sync is what made a big board slow. An open pin (level 3) is always redrawn,
+    // since its page shows things from elsewhere (other boards, its strings).
+    const sig = drawSig(p, lod);
+    const same = lod !== 3 && sameSig(node._sig, sig) && !(inlineEditId === p.id);
+    if (same && node._cls === cls && node._css === css) { node._lod = lod; return; }
+    node.className = node._cls = cls;
+    node.style.cssText = node._css = css;
     node.dataset.lod = lod;
-    node.style.cssText = `left:${p.x}px;top:${p.y}px;width:${p.w}px;height:${p.collapsed && p.kind === "frame" ? FOLD_H : p.h}px;--tilt:${p.kind === "frame" || p.kind === "diagram" || p.kind === "drawing" ? 0 : tiltOf(p.id)}deg`;
     if (lod === 3) node.style.setProperty("--u", (1 / cam.z).toFixed(4));
     // The note you're writing keeps its boxes: rebuilding them from the saved note would take your words and your cursor.
-    if (inlineEditId === p.id && node.querySelector("[data-inline-editor]")) { node._lod = lod; sizeText(p, node); return; }
+    if (inlineEditId === p.id && node.querySelector("[data-inline-editor]")) { node._lod = lod; node._sig = null; sizeText(p, node); return; }
+    node._sig = sig;
+    if (same) { node._lod = lod; sizeText(p, node); return; } // only its place or highlight changed
+    if (lod === CULL) { node.textContent = ""; node._lod = lod; sizeText(p, node); return; }
     node.innerHTML = String(html`${p.kind !== "frame" ? html`<span class="pushpin" data-pushpin title="Drag to another pin to connect"></span>` : ""}<div class="pin-body">${pinInner(p, lod)}</div>${assistChip(p)}${resizable(p) ? html`<span class="pin-grip" data-grip="se" title="Drag to resize (Shift keeps the shape, Alt from the centre)" aria-hidden="true"></span>${HANDLES.filter((k) => k !== "se").map((k) => html`<span class="pin-h h-${k}" data-grip="${k}" aria-hidden="true"></span>`)}` : ""}`);
     node._lod = lod;
     if (node.querySelector("img[data-media]")) ctx.media.hydrate(node);
@@ -789,6 +814,7 @@ export async function mount(el, ctx, route, ui) {
   let labelZ = 0; // the zoom the labels were last placed at
   function curateNow() { return (curated ||= curate(parts, { cards: cardsById, sources: sourcesById })); }
 
+  let lastOrder = "";
   function renderAll() {
     curated = null;
     const live = new Set(parts.pins.map((p) => p.id));
@@ -798,11 +824,18 @@ export async function mount(el, ctx, route, ui) {
     const order = [...parts.pins].sort((a, b) => (a.kind === "frame") === (b.kind === "frame") ? 0 : a.kind === "frame" ? -1 : 1);
     // Moving the note you're writing would drop your cursor, so the others are put before and after it instead.
     let writing = inlineEditId && pinEls.get(inlineEditId);
-    for (const p of order) {
-      renderPin(p);
-      const node = pinEls.get(p.id);
-      if (node === writing) writing = null;
-      else pinsEl.insertBefore(node, writing || null);
+    const created = order.some((p) => !pinEls.has(p.id));
+    for (const p of order) renderPin(p);
+    // Putting every pin back in order moves each one in the page, which costs as much as drawing it,
+    // so it's only done when the order has changed.
+    const orderKey = order.map((p) => p.id).join("|");
+    if (created || orderKey !== lastOrder || pinsEl.childElementCount !== order.length + (writing && !order.some((p) => p.id === inlineEditId) ? 1 : 0)) {
+      lastOrder = orderKey;
+      for (const p of order) {
+        const node = pinEls.get(p.id);
+        if (node === writing) writing = null;
+        else pinsEl.insertBefore(node, writing || null);
+      }
     }
     renderStrings();
     renderCuratorBadge();
@@ -2299,7 +2332,7 @@ export async function mount(el, ctx, route, ui) {
     const st = cleanPinStyle(p.style);
     const body = node.querySelector(".pin-body");
     if (!autoFit(p) || !body || node._lod < 1) {
-      node._fit = null;
+      if (!autoFit(p)) node._fit = null; // kept while it's only far away or small, so its words needn't be measured again
       node.classList.remove("fitted");
       if (typeof st?.size === "number") node.style.setProperty("--ps", (st.size / PIN_BASE_PX).toFixed(4));
       else node.style.removeProperty("--ps");
@@ -2468,6 +2501,7 @@ export async function mount(el, ctx, route, ui) {
       body: html`<label class="field"><span>Name</span><input class="input" data-t value="${board.title}" autocomplete="off"></label>
         <label class="field"><span>What it's for</span><input class="input" data-a value="${board.about || ""}" autocomplete="off"></label>
         ${board.game ? "" : html`<label class="check"><input type="checkbox" data-primer ${board.mindprimer ? "checked" : ""}> <span>Show in MindPrimer <span class="faint">— this board can be opened from the game's scrying glass</span></span></label>`}
+        <label class="check"><input type="checkbox" data-star ${board.favourite === true ? "checked" : ""}> <span>Starred <span class="faint">— stays at the top of Boards</span></span></label>
         <label class="check"><input type="checkbox" data-noai ${boardNoAi(board) ? "checked" : ""}> <span>No AI <span class="faint">— agents and AI help never read this board or what's on it, like a No-AI journal entry. Still synced, and not encrypted.</span></span></label>
         ${board.game ? "" : html`<label class="check"><input type="checkbox" data-archived ${boardArchived(board) ? "checked" : ""}> <span>Archived <span class="faint">— put away from Boards and filing, kept whole</span></span></label>`}
         <label class="check"><input type="checkbox" data-autofit ${ctx.settings().corkAutoFit ? "checked" : ""}> <span>Auto-size pin text <span class="faint">— the words grow and shrink to fit each card (a pin set to Fixed in Aa keeps its size)</span></span></label>
@@ -2488,7 +2522,7 @@ export async function mount(el, ctx, route, ui) {
           for (const c of d.querySelectorAll("[data-theme-set]")) { c.classList.toggle("on", c === b); c.setAttribute("aria-pressed", String(c === b)); }
           renderAll();   // the two looks pad cards differently, so text that fits its card is measured again
         });
-        d.querySelector("[data-ok]").addEventListener("click", () => close({ title: d.querySelector("[data-t]").value.trim(), about: d.querySelector("[data-a]").value.trim(), autofit: d.querySelector("[data-autofit]").checked, primer: d.querySelector("[data-primer]")?.checked, noai: d.querySelector("[data-noai]").checked, archived: d.querySelector("[data-archived]")?.checked }));
+        d.querySelector("[data-ok]").addEventListener("click", () => close({ title: d.querySelector("[data-t]").value.trim(), about: d.querySelector("[data-a]").value.trim(), autofit: d.querySelector("[data-autofit]").checked, primer: d.querySelector("[data-primer]")?.checked, noai: d.querySelector("[data-noai]").checked, star: d.querySelector("[data-star]").checked, archived: d.querySelector("[data-archived]")?.checked }));
         d.querySelector("[data-del]").addEventListener("click", () => close({ del: true }));
       },
     });
@@ -2501,7 +2535,7 @@ export async function mount(el, ctx, route, ui) {
       return;
     }
     if (res.autofit !== !!ctx.settings().corkAutoFit) { await ctx.saveSettings({ corkAutoFit: res.autofit }); renderAll(); }
-    await st.put({ ...ctx.store.get(boardId), title: res.title || board.title, about: res.about || undefined, ...(res.primer === undefined ? {} : { mindprimer: res.primer ? true : undefined }), privacy: res.noai ? "no-ai" : undefined, ...(res.archived === undefined ? {} : { archived: res.archived ? true : undefined }), updated: now() });
+    await st.put({ ...ctx.store.get(boardId), title: res.title || board.title, about: res.about || undefined, ...(res.primer === undefined ? {} : { mindprimer: res.primer ? true : undefined }), privacy: res.noai ? "no-ai" : undefined, favourite: res.star ? true : undefined, ...(res.archived === undefined ? {} : { archived: res.archived ? true : undefined }), updated: now() });
     ui.setTitle(res.title || board.title, { back: board.piece ? `#/piece/${board.piece}` : board.experiment ? `#/experiment/${board.experiment}` : "#/boards" });
   }
 
@@ -2691,7 +2725,7 @@ No</textarea></label>
     renderStyle();
     if (parts.pins.some((p) => p.kind === "frame" && p.tidy)) keepTidySoon();
   });
-  const ro = new ResizeObserver(() => { vpBox = null; positionSelection(); }); // a resized viewport also forgets its cached box
+  const ro = new ResizeObserver(() => { vpBox = null; vpWH = null; updateLod(); }); // a resized viewport also forgets its cached box
   ro.observe(vp);
   ui.cleanup(() => { ro.disconnect(); cancelAnimationFrame(anim); cancelAnimationFrame(raf); cancelAnimationFrame(settle); });
 

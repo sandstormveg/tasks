@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Living Journal steward tool — bundled from sandstormveg/Journal_system (tools/journal.mjs). inputs:92e7702f9a056474
+// Living Journal steward tool — bundled from sandstormveg/Journal_system (tools/journal.mjs). inputs:218491bd67e7b61d
 // Do not edit here; rebuild with `npm run bundle-cli` in the app repository.
 
 // tools/journal.mjs
@@ -1693,6 +1693,7 @@ function validateRecord(rec) {
       if (!rec.title) errors.push("board needs a title");
       if (rec.privacy != null && !["normal", "no-ai"].includes(rec.privacy)) errors.push(`unknown board privacy "${rec.privacy}"`);
       if (rec.archived != null && typeof rec.archived !== "boolean") errors.push("archived must be true or false");
+      if (rec.favourite != null && typeof rec.favourite !== "boolean") errors.push("favourite must be true or false");
       break;
     case "pin":
       if (!rec.board) errors.push("pin needs its board");

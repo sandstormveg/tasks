@@ -7,7 +7,8 @@
 // A game board (game: true, "from the world") is the game's own noticeboard, where its people and
 // Silica's agents post: hidden here unless Settings › Corkboard › "Show the game board" is on,
 // and always listed (first) in the game's MindPrimer view; in Boards it comes last.
-// A No-AI board shows 🔒: agents and AI help never read it (Board settings). An archived board is put
+// A starred board (favourite: true, the ☆ on its tile or in Board settings) comes first, under Starred,
+// whatever the sort. A No-AI board shows 🔒: agents and AI help never read it (Board settings). An archived board is put
 // away, kept whole: hidden here unless the Archived chip is on, and opening it goes to where its pins
 // moved (moved_to), unless you open it from the archived list.
 
@@ -35,7 +36,9 @@ export function sortBoards(list, sort, { gameFirst = false } = {}) {
   const s = SORTS[sort] || SORTS.updated;
   const cmp = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
   const g = (x) => (x.b.game ? 1 : 0);
+  const fav = (x) => (x.b.favourite === true ? 1 : 0);
   return [...list].sort((x, y) => (gameFirst ? g(y) - g(x) : g(x) - g(y))
+    || fav(y) - fav(x)
     || (s.desc ? cmp(s.key(y), s.key(x)) : cmp(s.key(x), s.key(y)))
     || cmp(changedAt(y), changedAt(x)));
 }
@@ -86,7 +89,7 @@ export async function mount(el, ctx, route, ui) {
     const boards = sortBoards(ctx.boards().filter((b) => (onlyPrimer ? (b.mindprimer || b.game) && !boardArchived(b) : (!b.game || showGame) && boardArchived(b) === !!view.archived)).map((b) => { const parts = boardParts(records, b.id); return { b, parts, changed: changes.get(b.id), sum: boardSummary(parts), open: parts.pins.filter(isOpenQuestion).length }; }), view.sort, { gameFirst: onlyPrimer });
     // One tile per board; with Recently updated they're grouped by when they last changed.
     const tile = ({ b, parts, sum, open, changed }) => html`<a class="board-tile${boardArchived(b) ? " archived" : ""}" href="#/board/${b.id}${boardArchived(b) ? "?stay=1" : ""}">
-          <div class="board-tile-cork">${view.preview ? raw(previewSvg(boardPreview(parts))) : ""}<span class="bt-pins">${sum.pins}</span>${sum.red ? html`<span class="bt-red">〰 ${sum.red}</span>` : ""}${sum.synthesised ? html`<span class="bt-syn">━ ${sum.synthesised}</span>` : ""}${open ? html`<span class="bt-q" title="${open} question${open === 1 ? "" : "s"} waiting for your answer">? ${open}</span>` : ""}
+          <div class="board-tile-cork">${view.preview ? raw(previewSvg(boardPreview(parts))) : ""}${onlyPrimer ? "" : html`<button type="button" class="bt-star${b.favourite === true ? " on" : ""}" data-star="${b.id}" aria-pressed="${b.favourite === true}" title="${b.favourite === true ? "Unstar this board" : "Star this board: it stays at the top"}" aria-label="${b.favourite === true ? "Unstar" : "Star"} ${b.title}">${b.favourite === true ? "★" : "☆"}</button>`}<span class="bt-pins">${sum.pins}</span>${sum.red ? html`<span class="bt-red">〰 ${sum.red}</span>` : ""}${sum.synthesised ? html`<span class="bt-syn">━ ${sum.synthesised}</span>` : ""}${open ? html`<span class="bt-q" title="${open} question${open === 1 ? "" : "s"} waiting for your answer">? ${open}</span>` : ""}
             ${b.game ? html`<span class="bt-game" title="The game's board: its people and your agents post here">🎮 Game</span>` : b.mindprimer && !onlyPrimer ? html`<span class="bt-primer on" title="Shown in MindPrimer. Change it in the board's settings">◈</span>` : ""}${boardNoAi(b) ? html`<span class="bt-noai" title="No AI: agents and AI help never read this board">🔒</span>` : ""}</div>
           <div class="board-tile-title">${b.title}</div>
           ${changed ? html`<div class="bt-when" title="${new Date(changed).toLocaleString()}">Changed ${ago(changed, now)}</div>` : ""}
@@ -94,10 +97,11 @@ export async function mount(el, ctx, route, ui) {
         </a>`;
     const gridOf = (list) => html`<div class="board-grid ${view.preview ? "" : "no-preview"}">${list.map(tile)}</div>`;
     const grid = () => {
-      if (view.sort !== "updated" || onlyPrimer) return gridOf(boards);
+      const starred = boards.some((x) => x.b.favourite === true && !x.b.game);
+      if (onlyPrimer || (view.sort !== "updated" && !starred)) return gridOf(boards);
       const groups = [];
       for (const x of boards) {
-        const name = x.b.game ? "The game's board" : changeGroup(changedAt(x), now);
+        const name = x.b.game ? "The game's board" : x.b.favourite === true ? "Starred" : view.sort === "updated" ? changeGroup(changedAt(x), now) : "All boards";
         const last = groups[groups.length - 1];
         if (last && last.name === name) last.list.push(x); else groups.push({ name, list: [x] });
       }
@@ -118,6 +122,14 @@ export async function mount(el, ctx, route, ui) {
   }
   render();
   ui.onStore(() => render());
+  // The star sits inside the tile's link: it toggles the star and doesn't open the board. Starring
+  // isn't a change to the board, so it doesn't move it up Recently updated.
+  on(el, "click", "[data-star]", async (e, b) => {
+    e.preventDefault(); e.stopPropagation();
+    const rec = ctx.store.get(b.dataset.star);
+    if (!rec) return;
+    await ctx.store.put({ ...rec, favourite: rec.favourite === true ? undefined : true });
+  });
   on(el, "click", "[data-view]", (e, b) => { e.preventDefault(); view = { ...view, [b.dataset.view]: !view[b.dataset.view] }; saveView(view); render(); });
   on(el, "change", "[data-sort]", (e, s) => { view = { ...view, sort: s.value }; saveView(view); render(); el.querySelector("[data-sort]")?.focus(); });
   on(el, "click", "[data-act-inline=new]", () => document.querySelector('#topbar-actions [data-act="new"]')?.click());
