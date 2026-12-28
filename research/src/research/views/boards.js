@@ -6,11 +6,14 @@
 // which lists only those); here a ◈ only marks the boards that are in it.
 // A game board (game: true, "from the world") is the game's own noticeboard, where its people and
 // Silica's agents post: hidden here unless Settings › Corkboard › "Show the game board" is on,
-// and always listed (first) in the game's MindPrimer view.
+// and always listed (first) in the game's MindPrimer view; in Boards it sorts like any other board.
+// A No-AI board shows 🔒: agents and AI help never read it (Board settings). An archived board is put
+// away, kept whole: hidden here unless the Archived chip is on, and opening it goes to where its pins
+// moved (moved_to), unless you open it from the archived list.
 
 import { html, raw, on, promptSheet } from "../../ui/dom.js";
 import { icon } from "../../ui/icons.js";
-import { makeBoard, boardParts, boardChanges, boardSummary, boardPreview, isOpenQuestion } from "../../core/boards.js";
+import { makeBoard, boardParts, boardChanges, boardSummary, boardPreview, isOpenQuestion, boardNoAi, boardArchived } from "../../core/boards.js";
 
 const VIEW_KEY = "research.boards-view";
 const loadView = () => { try { return { preview: true, desc: true, sort: "updated", ...JSON.parse(localStorage.getItem(VIEW_KEY) || "{}") }; } catch { return { preview: true, desc: true, sort: "updated" }; } };
@@ -26,10 +29,12 @@ const SORTS = {
   red: { label: "Most red string", key: (x) => x.sum.red, desc: true },
   questions: { label: "Questions waiting", key: (x) => x.open, desc: true },
 };
-export function sortBoards(list, sort) {
+// The game board leads only the MindPrimer view (the game's own list). In Boards it sorts like any
+// other board, so an empty game board never sits above the one you just changed.
+export function sortBoards(list, sort, { gameFirst = false } = {}) {
   const s = SORTS[sort] || SORTS.updated;
   const cmp = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
-  return [...list].sort((x, y) => (y.b.game ? 1 : 0) - (x.b.game ? 1 : 0)
+  return [...list].sort((x, y) => (gameFirst ? (y.b.game ? 1 : 0) - (x.b.game ? 1 : 0) : 0)
     || (s.desc ? cmp(s.key(y), s.key(x)) : cmp(s.key(x), s.key(y)))
     || cmp(changedAt(y), changedAt(x)));
 }
@@ -64,20 +69,22 @@ export async function mount(el, ctx, route, ui) {
     const now = Date.now();
     const pieces = Object.fromEntries(ctx.pieces().map((p) => [p.id, p]));
     const showGame = !!ctx.settings().showGameBoard;
-    const boards = sortBoards(ctx.boards().filter((b) => (onlyPrimer ? b.mindprimer || b.game : !b.game || showGame)).map((b) => { const parts = boardParts(records, b.id); return { b, parts, changed: changes.get(b.id), sum: boardSummary(parts), open: parts.pins.filter(isOpenQuestion).length }; }), view.sort);
+    const archivedCount = ctx.boards().filter(boardArchived).length;
+    const boards = sortBoards(ctx.boards().filter((b) => (onlyPrimer ? (b.mindprimer || b.game) && !boardArchived(b) : (!b.game || showGame) && boardArchived(b) === !!view.archived)).map((b) => { const parts = boardParts(records, b.id); return { b, parts, changed: changes.get(b.id), sum: boardSummary(parts), open: parts.pins.filter(isOpenQuestion).length }; }), view.sort, { gameFirst: onlyPrimer });
     el.innerHTML = String(boards.length
       ? html`${onlyPrimer ? "" : html`<p class="small muted list-hint">Red string is a connection you've noticed but not worked out yet. Synthesise it and it turns to thread.</p>
         <div class="row wrap board-view-opts">
           <button class="chip ${view.preview ? "on" : ""}" data-view="preview">Preview</button>
           <button class="chip ${view.desc ? "on" : ""}" data-view="desc">Descriptions</button>
           <a class="chip" href="#/boards?mindprimer=1">◈ MindPrimer only</a>
+          ${archivedCount || view.archived ? html`<button class="chip ${view.archived ? "on" : ""}" data-view="archived" title="Boards you've put away, kept whole">Archived ${archivedCount}</button>` : ""}
           <label class="board-sort"><span class="small muted">Sort</span> <select class="input small" data-sort aria-label="Sort boards">${Object.entries(SORTS).map(([k, v]) => html`<option value="${k}" ${view.sort === k ? "selected" : ""}>${v.label}</option>`)}</select></label>
         </div>`}
-        <div class="board-grid ${view.preview ? "" : "no-preview"}">${boards.map(({ b, parts, sum, open, changed }) => html`<a class="board-tile" href="#/board/${b.id}">
+        <div class="board-grid ${view.preview ? "" : "no-preview"}">${boards.map(({ b, parts, sum, open, changed }) => html`<a class="board-tile${boardArchived(b) ? " archived" : ""}" href="#/board/${b.id}${boardArchived(b) ? "?stay=1" : ""}">
           <div class="board-tile-cork">${view.preview ? raw(previewSvg(boardPreview(parts))) : ""}<span class="bt-pins">${sum.pins}</span>${sum.red ? html`<span class="bt-red">〰 ${sum.red}</span>` : ""}${sum.synthesised ? html`<span class="bt-syn">━ ${sum.synthesised}</span>` : ""}${open ? html`<span class="bt-q" title="${open} question${open === 1 ? "" : "s"} waiting for your answer">? ${open}</span>` : ""}
-            ${b.game ? html`<span class="bt-game" title="The game's board: its people and your agents post here">🎮 Game</span>` : b.mindprimer && !onlyPrimer ? html`<span class="bt-primer on" title="Shown in MindPrimer. Change it in the board's settings">◈</span>` : ""}</div>
+            ${b.game ? html`<span class="bt-game" title="The game's board: its people and your agents post here">🎮 Game</span>` : b.mindprimer && !onlyPrimer ? html`<span class="bt-primer on" title="Shown in MindPrimer. Change it in the board's settings">◈</span>` : ""}${boardNoAi(b) ? html`<span class="bt-noai" title="No AI: agents and AI help never read this board">🔒</span>` : ""}</div>
           <div class="board-tile-title">${b.title}</div>
-          ${view.desc ? html`<div class="src-meta">${[b.piece && pieces[b.piece] ? `for “${pieces[b.piece].title}”` : "", b.about, b.author && b.author !== "self" ? "kept by Claude" : "", view.sort === "updated" && changed ? `changed ${ago(changed, now)}` : ""].filter(Boolean).join(" · ")}</div>` : ""}
+          ${view.desc ? html`<div class="src-meta">${[b.piece && pieces[b.piece] ? `for “${pieces[b.piece].title}”` : "", b.about, b.author && b.author !== "self" ? "kept by Claude" : "", boardArchived(b) && b.moved_to ? `moved to “${ctx.store.get(b.moved_to)?.title || "another board"}”` : "", view.sort === "updated" && changed ? `changed ${ago(changed, now)}` : ""].filter(Boolean).join(" · ")}</div>` : ""}
         </a>`)}</div>`
       : onlyPrimer ? html`<div class="empty"><h3>No boards in MindPrimer yet</h3><p>Switch on ◈ MindPrimer on a board in <a href="#/boards">Boards</a> to show it here.</p></div>`
       : html`<div class="empty">${raw(icon("map"))}<h3>No boards yet</h3><p>A board is a corkboard for one question or project: pin notes, sources and Infodex cards, and tie red string between what connects.</p><p><button class="btn primary" data-act-inline="new">${raw(icon("plus"))}New board</button></p></div>`);

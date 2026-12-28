@@ -137,6 +137,31 @@ export function makePin(fields = {}, { now, author = "self" } = {}) {
   };
 }
 
+// A board's own privacy, like a journal entry's: "no-ai" keeps it, and everything pinned to it,
+// out of every AI path (the agents' research tool, Develop). It stays synced and yours to open; it is
+// not encrypted, so it hides the board from tools that respect it, not from someone reading the files.
+export const BOARD_PRIVACY = {
+  normal: { label: "Normal", hint: "Agents can read it with the research tool." },
+  "no-ai": { label: "No AI", hint: "Hidden from agents and AI help, like a No-AI journal entry. Still synced; not encrypted." },
+};
+
+/** True when no AI may read this board or anything on it. */
+export const boardNoAi = (b) => !!b && b.privacy === "no-ai";
+
+/** An archived board is put away: out of Boards and filing, kept whole. `moved_to` says where its pins went. */
+export const boardArchived = (b) => !!b && b.archived === true;
+
+/**
+ * The records an AI may see: every record except No-AI boards and the pins, strings and arrows on
+ * them. One gate, so the research tool can't forget it in one command. `hidden` is only a count.
+ */
+export function agentRecords(records) {
+  const hidden = new Set(records.filter((r) => r.type === "board" && boardNoAi(r)).map((r) => r.id));
+  if (!hidden.size) return { records, hidden: 0 };
+  const onHidden = (r) => (r.type === "board" && hidden.has(r.id)) || ((r.type === "pin" || r.type === "string" || r.type === "arrow") && hidden.has(r.board));
+  return { records: records.filter((r) => !onHidden(r)), hidden: hidden.size };
+}
+
 /** A frame's address, as the Atlas uses it: the domain, perspective, scale and time a region of the board holds in. */
 export function cleanAddress(a) {
   if (!a || typeof a !== "object") return undefined;

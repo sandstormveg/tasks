@@ -12,7 +12,7 @@
 import { html, raw, on, toast, errorToast, sheet, autosize } from "../../ui/dom.js";
 import { icon } from "../../ui/icons.js";
 import { checkFidelity, wordDiff } from "../../core/fidelity.js";
-import { makeBoard, boardParts } from "../../core/boards.js";
+import { makeBoard, boardParts, boardNoAi } from "../../core/boards.js";
 import { companionSettings } from "../../core/companions.js";
 import { developContext, myWords, openQuestions, pinQuestion, threadPins, appendDraft, talkRecord } from "../../core/develop.js";
 
@@ -49,13 +49,14 @@ export async function mount(el, ctx, route, ui) {
   let speaking = null; // the companion module, once loaded
 
   const save = () => ctx.store.setKv(keyOf(id), session);
-  const question = () => (session.questionId ? ctx.store.get(session.questionId) : null);
+  // A question on a No-AI board never reaches Claude, even if a link names it.
+  const question = () => { const q = session.questionId ? ctx.store.get(session.questionId) : null; return q && !boardNoAi(ctx.store.get(q.board)) ? q : null; };
   const gathered = () => {
     const p = piece();
     return developContext(p, { sources: (p.sources || []).map((s) => ctx.store.get(s)).filter(Boolean), question: question() });
   };
   const board = () => (piece().board ? ctx.store.get(piece().board) : null);
-  const leftOpen = () => (board() ? openQuestions(boardParts(ctx.records(), board().id).pins) : []);
+  const leftOpen = () => (board() && !boardNoAi(board()) ? openQuestions(boardParts(ctx.records(), board().id).pins) : []);
 
   function opening() {
     const q = question();

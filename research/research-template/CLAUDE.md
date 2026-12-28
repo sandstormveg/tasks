@@ -25,6 +25,15 @@ node tools/research.mjs atlas <words>                         # search the Atlas
 Add `--json` for structured output. Read only what the question needs: `stats`, `boards` and `pieces`
 are one line per item; open a single board or piece only when it's relevant.
 
+**No-AI boards are the owner's own.** A board marked No AI (`privacy: no-ai`) is kept from agents, as a
+No-AI journal entry is: the tool leaves it and everything on it out of every command and only says how
+many there are. Never open, list, grep or summarise `boards/<id>.md` or `boards/<id>/` for such a board,
+or work out which one it is. If a search over the files lands in one, drop the hit unread. Never change
+a board's privacy; that's theirs, in Board settings.
+
+**Archived boards** (`archived: true`) are put away, kept whole; `moved_to` names the board their pins
+went to. The tool lists them apart and won't pin or ask on them; work on the board they moved to.
+
 ## Answering questions about their research
 
 - Cite sources by title and id, e.g. *Risks of astronomical future suffering* (`s-20261101-0930-k7q2`).
