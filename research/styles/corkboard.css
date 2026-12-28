@@ -697,3 +697,31 @@ body.board-mode .content { max-width: none; padding: 0; }
 /* A pin far off screen is an empty box until you come near it (board.js, lodOf): no shadow to paint. */
 .pin.culled { box-shadow: none !important; }
 .pin.culled .pin-body { display: none; }
+
+/* Sheets: a small table on the board (src/core/sheet.js) */
+.pin.pin-sheet { background: #fffefb; }
+.pin.pin-sheet .pin-body { display: flex; flex-direction: column; padding: 18px 8px 6px; }
+.sht-title { flex: none; }
+.sht-wrap { flex: 1; min-height: 0; overflow: hidden; }
+.sht { border-collapse: collapse; font-size: 12px; width: 100%; table-layout: auto; }
+.sht th, .sht td { border: 1px solid #e3dccf; padding: 2px 5px; text-align: left; vertical-align: top; max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sht th { background: #f4efe4; font-weight: 600; }
+.sht tfoot td { background: #f8f4ea; font-weight: 600; }
+:root[data-theme="dark"] .pin.pin-sheet { background: #fffefb; color: #2a2620; }
+.sht-ed { overflow: auto; max-height: 55vh; border: 1px solid var(--line, #ddd); border-radius: 8px; }
+.sht-edit th, .sht-edit td { padding: 0; max-width: none; }
+.sht-edit thead th { position: sticky; top: 0; z-index: 1; }
+.sht-in { width: 100%; min-width: 90px; border: 0; background: transparent; padding: 5px 6px; font: inherit; color: inherit; }
+.sht-in:focus { outline: 2px solid var(--accent, #c6862b); outline-offset: -2px; background: #fff; }
+.sht-h { display: flex; align-items: center; }
+.sht-x { border: 0; background: none; cursor: pointer; padding: 2px 4px; opacity: .55; font: inherit; color: inherit; }
+.sht-x:hover, .sht-x:focus-visible { opacity: 1; }
+.sht-n { width: 24px; text-align: center; background: #f8f4ea; }
+.sht-bar { display: flex; gap: 6px; align-items: center; margin-top: 8px; flex-wrap: wrap; }
+.sht-gap { flex: 1; }
+.sht-intro { flex: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sht-edit thead th { padding: 2px 4px; font-weight: 500; }
+.sht-col { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; opacity: .7; }
+.sht-edit .sht-names input { font-weight: 600; }
+.sht-edit .sht-names td { background: #f4efe4; }
+.sht-edit .sht-above input { font-style: italic; opacity: .85; }

@@ -31,6 +31,7 @@ export const PIN_KINDS = {
   question: "Question",
   pr: "Pull request",
   drawing: "Drawing",
+  sheet: "Sheet",
   frame: "Frame",
 };
 
@@ -76,6 +77,7 @@ const SIZES = {
   diagram: [420, 300],
   question: [300, 230],
   pr: [280, 150],
+  sheet: [360, 220],
   frame: [640, 420],
 };
 

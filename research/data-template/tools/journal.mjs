@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Living Journal steward tool — bundled from sandstormveg/Journal_system (tools/journal.mjs). inputs:218491bd67e7b61d
+// Living Journal steward tool — bundled from sandstormveg/Journal_system (tools/journal.mjs). inputs:4ea4572d801fdad3
 // Do not edit here; rebuild with `npm run bundle-cli` in the app repository.
 
 // tools/journal.mjs
@@ -1697,7 +1697,7 @@ function validateRecord(rec) {
       break;
     case "pin":
       if (!rec.board) errors.push("pin needs its board");
-      if (!["note", "card", "source", "quote", "link", "diagram", "question", "pr", "drawing", "frame"].includes(rec.kind)) errors.push(`unknown pin kind "${rec.kind}"`);
+      if (!["note", "card", "source", "quote", "link", "diagram", "question", "pr", "drawing", "sheet", "frame"].includes(rec.kind)) errors.push(`unknown pin kind "${rec.kind}"`);
       for (const k2 of ["x", "y"]) if (rec[k2] != null && !Number.isFinite(rec[k2])) errors.push(`pin ${k2} is not a number`);
       if (rec.kind === "card" && !rec.card) errors.push("card pin needs its card");
       if (rec.kind === "question" && (!Array.isArray(rec.options) || !rec.options.length)) errors.push("question pin needs its options");

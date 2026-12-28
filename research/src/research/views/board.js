@@ -20,6 +20,8 @@ import {
   PIN_KINDS, TIERS, PIN_COLORS, makePin, makeString, synthesisPatch, unsynthesisePatch, boardParts, boardSummary,
   placeNear, tiltOf, boundsOf, framesOf, defaultSize, stringCurve, stringLook, stringAnchor, offsetFromPoint,
   cleanStringOffset, stringLabelSpot, makeArrow, arrowGeometry, arrowLook, ARROW_HEADS, isOpenQuestion, answerPatch, QUESTION_PRESETS, boardNoAi, boardArchived } from "../../core/boards.js";
+import { readXlsx } from "../../core/xlsx.js";
+import { sheetRows, sheetParts, headerAt, sheetCsv, columnTotals, sortRows, sheetSize, sheetFileName, SHEET_STARTER, MAX_SHEET_CELLS } from "../../core/sheet.js";
 import { parseFlowchart, layoutFlowchart, explodeSpec, toMermaid } from "../../core/diagram.js";
 import { arrange, snapBox, inMarquee, ALIGNMENTS, HANDLES, resizeBox, snapResize, nudgeDelta } from "../../core/arrange.js";
 import { createHistory } from "../../core/history.js";
@@ -151,6 +153,7 @@ export async function mount(el, ctx, route, ui) {
       <button type="button" role="menuitem" data-tool="file" title="Any file up to 25 MB. You can also drop files straight onto the board">${raw(icon("file"))}<span>File</span></button>
       <button type="button" role="menuitem" data-tool="draw" aria-pressed="false" title="Draw on the board with a pen, a finger or the mouse (P)">✎<span>Draw</span></button>
       <button type="button" role="menuitem" data-tool="diagram" title="A Mermaid flowchart, drawn on the board">◇<span>Diagram</span></button>
+      <button type="button" role="menuitem" data-tool="sheet" title="A table you type into, like a small spreadsheet. Saved as CSV, so Excel opens it">▦<span>Sheet</span></button>
       <button type="button" role="menuitem" data-tool="question" title="A question with answers to tap, such as Yes or No, or A, B or C">?<span>Question</span></button>
       <button type="button" role="menuitem" data-tool="frame" aria-pressed="false" title="Drag on the board to draw a frame (Shift+right-drag works any time)">${raw(icon("map"))}<span>Frame</span></button>
       <button type="button" role="menuitem" data-tool="string" aria-pressed="false" title="Tap a pin, then another, to tie red string">〰<span>String</span></button>
@@ -464,6 +467,7 @@ export async function mount(el, ctx, route, ui) {
       return html`<svg class="ink" viewBox="${d.view.join(" ")}" preserveAspectRatio="none" role="img" aria-label="${p.title || "Drawing"}">${d.strokes.map((s) => html`<path class="ink-${s.c}" d="${s.d}" stroke-width="${s.w}"/><path class="ink-hit" d="${s.d}" stroke-width="${Math.max(16, s.w)}"/>`)}</svg>`;
     }
     if (p.kind === "diagram") return diagramInner(p, lod, by);
+    if (p.kind === "sheet") return sheetInner(p, lod, by);
     if (p.kind === "quote") return html`${by}<blockquote class="pin-quote">${formatted(p.body)}</blockquote>${p.title ? html`<div class="pin-meta">— ${p.title}</div>` : ""}`;
     const urlLine = (u) => html`<a class="pin-meta pv-url" href="${u}" target="_blank" rel="noopener noreferrer">${u.replace(/^https?:\/\//, "").slice(0, 60)}</a>`;
     const pv = previewOf(p);
@@ -475,6 +479,21 @@ export async function mount(el, ctx, route, ui) {
     }
     if (p.kind === "link") return html`${by}<div class="pin-title">${p.title || p.url}</div>${p.url ? urlLine(p.url) : ""}${lod >= 1 && p.body ? html`<div class="pin-text">${formatted(p.body)}</div>` : ""}`;
     return html`${by}${p.title ? html`<div class="pin-title">${p.kind === "note" ? raw(renderInline(stripHeadingPrefix(p.title), { tags: false, concepts: false })) : p.title}</div>` : ""}${p.body && lod >= 1 ? html`<div class="pin-text${p.kind === "note" ? " pin-md" : ""}">${p.kind === "note" ? raw(renderMarkdown(p.body, { tags: false, concepts: false, headingOffset: 3 })) : formatted(p.body)}</div>` : ""}${!p.title && !p.body ? html`<div class="pin-text faint">Empty note</div>` : ""}${p.kind === "note" && pv && lod >= 1 ? pvStrip(pv) : ""}`;
+  }
+
+  // ---- sheets: a small table kept as CSV (src/core/sheet.js); shown read-only, edited in its own window
+  function sheetInner(p, lod, by) {
+    const rows = sheetRows(p.body);
+    const title = html`<div class="pin-title sht-title">${p.title || "Sheet"}</div>`;
+    if (lod < 1) return html`${by}${title}<div class="pin-meta">${sheetSize(rows)}</div>`;
+    const { intro, head, body } = sheetParts(rows);
+    const shown = body.slice(0, lod >= 2 ? 40 : 12);
+    const totals = columnTotals(rows);
+    const anyTotal = totals.some(Boolean);
+    return html`${by}${title}${intro.length && lod >= 2 ? html`<div class="pin-meta sht-intro">${intro.slice(0, 3).join(" · ")}</div>` : ""}<div class="sht-wrap"><table class="sht"><thead><tr>${head.map((h) => html`<th>${h}</th>`)}</tr></thead>
+      <tbody>${shown.map((r) => html`<tr>${r.map((v) => html`<td>${v}</td>`)}</tr>`)}</tbody>
+      ${anyTotal ? html`<tfoot><tr>${totals.map((t) => html`<td>${t ? t.sum : ""}</td>`)}</tr></tfoot>` : ""}</table></div>
+      ${body.length > shown.length ? html`<div class="pin-meta">${body.length - shown.length} more rows. Edit to see them all</div>` : ""}`;
   }
 
   // ---- diagrams: a Mermaid flowchart drawn as SVG from its own layout (src/core/diagram.js).
@@ -593,8 +612,8 @@ export async function mount(el, ctx, route, ui) {
   const atlasEntries = new Map();
 
   // Frames, notes and pictures resize from their corner (a card keeps its card shape; a picture keeps its own).
-  const resizable = (p) => (p.kind === "frame" && !p.collapsed) || p.kind === "note" || p.kind === "diagram" || p.kind === "drawing" || p.kind === "question" || p.kind === "pr" || p.kind === "quote" || p.kind === "link" || p.kind === "source";
-  const MIN = { frame: [220, 140], note: [120, 80], diagram: [180, 120], drawing: [20, 20] };
+  const resizable = (p) => (p.kind === "frame" && !p.collapsed) || p.kind === "note" || p.kind === "diagram" || p.kind === "sheet" || p.kind === "drawing" || p.kind === "question" || p.kind === "pr" || p.kind === "quote" || p.kind === "link" || p.kind === "source";
+  const MIN = { frame: [220, 140], note: [120, 80], diagram: [180, 120], sheet: [180, 100], drawing: [20, 20] };
 
   // What a pin's drawing comes from; when none of it has changed, the pin isn't drawn again.
   // drawEpoch covers what every pin draws from at once (the fonts, an Atlas entry arriving).
@@ -611,7 +630,7 @@ export async function mount(el, ctx, route, ui) {
     }
     const lod = inlineEditId === p.id ? Math.max(1, lodOf(p)) : lodOf(p);
     const cls = `pin pin-${p.kind}${p.color ? ` c-${p.color}` : ""}${styleClasses(p)}${selected === p.id || (multi.size > 1 && multi.has(p.id)) ? " sel" : ""}${lifted.has(p.id) ? " lift" : ""}${flash.has(p.id) ? " flash" : ""}${p.kind === "question" ? `${p.answer ? " q-done" : " q-open"}${p.about ? " q-about" : ""}` : ""}${p.kind === "frame" && p.collapsed ? " folded" : ""}${isClaude(p.author) ? " by-claude" : ""}${lod === CULL ? " culled" : ""}`;
-    const css = `left:${p.x}px;top:${p.y}px;width:${p.w}px;height:${p.collapsed && p.kind === "frame" ? FOLD_H : p.h}px;--tilt:${p.kind === "frame" || p.kind === "diagram" || p.kind === "drawing" ? 0 : tiltOf(p.id)}deg`;
+    const css = `left:${p.x}px;top:${p.y}px;width:${p.w}px;height:${p.collapsed && p.kind === "frame" ? FOLD_H : p.h}px;--tilt:${p.kind === "frame" || p.kind === "diagram" || p.kind === "sheet" || p.kind === "drawing" ? 0 : tiltOf(p.id)}deg`;
     // Nothing it draws from has changed: leave the pin as it is. Redrawing every pin's words on
     // each save or sync is what made a big board slow. An open pin (level 3) is always redrawn,
     // since its page shows things from elsewhere (other boards, its strings).
@@ -1453,7 +1472,7 @@ export async function mount(el, ctx, route, ui) {
       if (connectFrom && connectFrom !== g.id) { const from = connectFrom; connectFrom = null; hideHint(); await connect(from, g.id); select(g.id); return; }
       const t = performance.now();
       // Double-tap: a card or note flies open; a frame's title badge opens its name and address to edit.
-      if (lastTap.id === g.id && t - lastTap.t < 320) { lastTap = { id: null, t: 0 }; if (pinById(g.id)?.kind === "frame") editPin(g.id); else if (inlineNotesEnabled() && pinById(g.id)?.kind === "note") startInlineEdit(g.id); else openPin(g.id); return; }
+      if (lastTap.id === g.id && t - lastTap.t < 320) { lastTap = { id: null, t: 0 }; if (["frame", "sheet"].includes(pinById(g.id)?.kind)) editPin(g.id); else if (inlineNotesEnabled() && pinById(g.id)?.kind === "note") startInlineEdit(g.id); else openPin(g.id); return; }
       lastTap = { id: g.id, t };
       select(g.id);
     }
@@ -1952,6 +1971,7 @@ export async function mount(el, ctx, route, ui) {
     if (!p) return;
     if (p.kind === "frame") return editFrame(p);
     if (p.kind === "diagram") return editDiagram(p);
+    if (p.kind === "sheet") return editSheet(p);
     if (p.kind === "drawing") { if (mode !== "draw") setMode("draw"); inkId = p.id; return; } // carry on drawing it
     if (p.kind === "note" && inlineNotesEnabled()) return startInlineEdit(id);
     const isNote = p.kind === "note";
@@ -2067,6 +2087,94 @@ export async function mount(el, ctx, route, ui) {
       },
     });
   }
+  // The sheet editor: a grid of boxes. Enter goes down, Tab goes across, pasting cells copied
+  // from Excel or Sheets fills them in, and the headers sort. Totals show under number columns.
+  function sheetEditor(title, body) {
+    let rows = sheetRows(body);
+    return sheet({
+      title: "Sheet",
+      wide: true,
+      body: html`<label class="field"><span>Name</span><input class="input" data-t value="${title || ""}" placeholder="Sheet" autocomplete="off"></label>
+        <div class="sht-ed" data-grid></div>
+        <div class="sht-bar"><button type="button" class="btn small" data-row>+ Row</button><button type="button" class="btn small" data-col>+ Column</button>
+          <span class="small faint" data-size></span><span class="sht-gap"></span>
+          <button type="button" class="btn small" data-csv title="Download as a .csv file that Excel or Google Sheets opens">Open in Excel</button></div>
+        <p class="small faint" style="margin:4px 0 0">The bold row is the column names; lines above it are titles and stay with the sheet. Tap ↕ to sort. Paste cells straight from Excel or Sheets. Totals show under columns of numbers; blank cells aren't counted as zero.</p>`,
+      foot: html`<button class="btn" data-close>Cancel</button><button class="btn primary" data-ok>Save</button>`,
+      setup: (d, close) => {
+        const grid = d.querySelector("[data-grid]");
+        const sortDir = {};
+        const read = () => { for (const inp of grid.querySelectorAll("input[data-r]")) rows[+inp.dataset.r][+inp.dataset.c] = inp.value; };
+        const draw = (focus) => {
+          const totals = columnTotals(rows);
+          const h = headerAt(rows);
+          const names = rows[h];
+          grid.innerHTML = String(html`<table class="sht sht-edit"><thead><tr><th class="sht-n"></th>${names.map((n, c) => html`<th><div class="sht-h"><span class="sht-col">${n || `Column ${c + 1}`}</span><button type="button" class="sht-x" data-sort="${c}" title="Sort the rows by this column" aria-label="Sort by ${n || `column ${c + 1}`}">↕</button><button type="button" class="sht-x" data-delcol="${c}" title="Remove this column" aria-label="Remove ${n || `column ${c + 1}`}">×</button></div></th>`)}</tr></thead>
+            <tbody>${rows.map((r, i) => html`<tr class="${i === h ? "sht-names" : i < h ? "sht-above" : ""}"><td class="sht-n">${i > 0 || rows.length > 1 ? html`<button type="button" class="sht-x" data-delrow="${i}" title="Remove this row" aria-label="Remove row ${i + 1}">×</button>` : ""}</td>${r.map((v, c) => html`<td><input class="sht-in" data-r="${i}" data-c="${c}" value="${v}" aria-label="${i === h ? `Column ${c + 1} name` : `Row ${i + 1}, ${names[c] || `column ${c + 1}`}`}"></td>`)}</tr>`)}</tbody>
+            ${totals.some(Boolean) ? html`<tfoot><tr><td class="sht-n small faint">Σ</td>${totals.map((t) => html`<td class="small" title="${t ? `${t.count} numbers, average ${t.avg}` : ""}">${t ? t.sum : ""}</td>`)}</tr></tfoot>` : ""}</table>`);
+          d.querySelector("[data-size]").textContent = sheetSize(rows);
+          if (focus) grid.querySelector(`input[data-r="${focus[0]}"][data-c="${focus[1]}"]`)?.focus();
+        };
+        const width = () => rows[0].length;
+        const addRow = (at = rows.length) => rows.splice(at, 0, Array(width()).fill(""));
+        grid.addEventListener("input", debounce(() => { read(); const t = columnTotals(rows); const f = grid.querySelector("tfoot"); if (!!f !== t.some(Boolean)) { const a = document.activeElement; draw(a?.dataset?.r != null ? [a.dataset.r, a.dataset.c] : null); } else if (f) f.querySelectorAll("td:not(.sht-n)").forEach((td, c) => { td.textContent = t[c] ? t[c].sum : ""; }); }, 200));
+        grid.addEventListener("click", (e) => {
+          const b = e.target.closest("button");
+          if (!b) return;
+          read();
+          if (b.dataset.delrow) { if (rows.length > 1) rows.splice(+b.dataset.delrow, 1); }
+          if (b.dataset.delcol) { if (width() > 1) rows.forEach((r) => r.splice(+b.dataset.delcol, 1)); }
+          if (b.dataset.sort) { const c = +b.dataset.sort; sortDir[c] = -(sortDir[c] || -1); rows = sortRows(rows, c, sortDir[c]); }
+          draw();
+        });
+        grid.addEventListener("keydown", (e) => {
+          const t = e.target;
+          if (t.dataset?.r == null || e.key !== "Enter") return;
+          e.preventDefault();
+          read();
+          const r = +t.dataset.r + (e.shiftKey ? -1 : 1), c = +t.dataset.c;
+          if (r >= rows.length) { addRow(); draw([r, c]); } else grid.querySelector(`input[data-r="${Math.max(0, r)}"][data-c="${c}"]`)?.focus();
+        });
+        // Cells copied from a spreadsheet arrive as tab-separated lines: spread them from this box.
+        grid.addEventListener("paste", (e) => {
+          const t = e.target;
+          const text = e.clipboardData?.getData("text/plain") || "";
+          if (t.dataset?.r == null || !/[\t\n]/.test(text.replace(/\n$/, ""))) return;
+          e.preventDefault();
+          read();
+          const lines = text.replace(/\r/g, "").replace(/\n$/, "").split("\n").map((l) => l.split("\t"));
+          const r0 = +t.dataset.r, c0 = +t.dataset.c;
+          const need = c0 + Math.max(...lines.map((l) => l.length));
+          if (need * Math.max(rows.length, r0 + lines.length) > MAX_SHEET_CELLS) { toast("That's too many cells for one sheet", { error: true }); return; }
+          while (width() < need) rows.forEach((row) => row.push(""));
+          while (rows.length < r0 + lines.length) addRow();
+          lines.forEach((l, i) => l.forEach((v, j) => { rows[r0 + i][c0 + j] = v; }));
+          draw([r0, c0]);
+        });
+        d.querySelector("[data-row]").addEventListener("click", () => { read(); addRow(); draw([rows.length - 1, 0]); });
+        d.querySelector("[data-col]").addEventListener("click", () => { read(); rows.forEach((r, i) => r.push(i ? "" : `Column ${r.length + 1}`)); draw([0, width() - 1]); });
+        d.querySelector("[data-csv]").addEventListener("click", () => {
+          read();
+          const url = URL.createObjectURL(new Blob(["\ufeff" + sheetCsv(rows) + "\n"], { type: "text/csv" }));
+          Object.assign(document.createElement("a"), { href: url, download: sheetFileName(d.querySelector("[data-t]").value) }).click();
+          setTimeout(() => URL.revokeObjectURL(url), 5000);
+        });
+        d.querySelector("[data-ok]").addEventListener("click", () => { read(); close({ title: d.querySelector("[data-t]").value, body: sheetCsv(rows) }); });
+        draw([0, 0]);
+      },
+    });
+  }
+  async function addSheet() {
+    const res = await sheetEditor("", SHEET_STARTER);
+    if (!res) return;
+    await addPin({ kind: "sheet", title: res.title.trim() || undefined, body: res.body }, { near: selected });
+  }
+  async function editSheet(p) {
+    const res = await sheetEditor(p.title, p.body || SHEET_STARTER);
+    if (!res) return;
+    await savePin(p, { title: res.title.trim() || undefined, body: res.body, author: "self" });
+  }
+
   async function addDiagram() {
     const res = await diagramSheet("", DIAGRAM_STARTER);
     if (!res || !res.body.trim()) return;
@@ -2186,7 +2294,34 @@ export async function mount(el, ctx, route, ui) {
   // Any file: a picture is pinned as a picture; anything else is kept as it is, in your library, with a card that opens it.
   async function addFilePins(files, { at = null } = {}) {
     const pictures = files.filter((f) => f.type.startsWith("image/"));
-    const others = files.filter((f) => !f.type.startsWith("image/"));
+    let others = files.filter((f) => !f.type.startsWith("image/"));
+    // A .csv file becomes a sheet you can edit, as well as being kept whole like any other file.
+    // An Excel workbook becomes one sheet per tab (values only), and the workbook itself is kept as a file too.
+    for (const f of others.filter(isXlsxFile)) {
+      try {
+        const tabs = (await readXlsx(f)).filter((t) => t.rows.length);
+        let made = 0;
+        for (const t of tabs) {
+          if (t.rows.length * (t.rows[0]?.length || 0) > MAX_SHEET_CELLS) { toast(`${t.name} is too big to edit here; it stays in the kept file`, { error: true }); continue; }
+          const size = defaultSize("sheet");
+          await addPin({ kind: "sheet", title: tabs.length > 1 ? `${f.name.replace(/\.xlsx$/i, "")}: ${t.name}` : f.name.replace(/\.xlsx$/i, ""), body: sheetCsv(t.rows), w: Math.min(900, Math.max(size.w, 110 * t.rows[0].length)), h: Math.min(600, Math.max(size.h, 22 * Math.min(t.rows.length, 20) + 50)) }, { near: selected, at });
+          at = null;
+          made++;
+        }
+        if (made) toast(`${f.name}: ${made} tab${made === 1 ? "" : "s"} made into sheets you can edit. The original is kept too`, { timeout: 4500 });
+      } catch { toast(`Couldn't read the tabs in ${f.name}; it's kept as a file`, { error: true }); }
+    }
+    for (const f of others.filter(isCsvFile)) {
+      try {
+        const text = await f.text();
+        const rows = sheetRows(text);
+        if (rows.length * rows[0].length > MAX_SHEET_CELLS) continue; // too big to edit here: kept as a file below
+        await addPin({ kind: "sheet", title: f.name.replace(/\.(csv|tsv)$/i, ""), body: sheetCsv(rows) }, { near: selected, at });
+        at = null;
+        others = others.filter((x) => x !== f);
+        toast(`${f.name} is now a sheet you can edit`, { timeout: 3000 });
+      } catch (err) { console.error(err); }
+    }
     if (pictures.length) { await addImagePins(pictures, { at }); at = null; }
     const failed = [];
     let n = 0;
@@ -2203,6 +2338,8 @@ export async function mount(el, ctx, route, ui) {
     if (n) toast(n === 1 ? "File pinned" : `${n} files pinned`, { timeout: 3000 });
     if (failed.length) toast(`Couldn't keep ${failed.join(", ")}`, { error: true });
   }
+  function isXlsxFile(f) { return /\.xlsx$/i.test(f.name) || f.type === "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"; }
+  function isCsvFile(f) { return /\.csv$/i.test(f.name) || f.type === "text/csv"; }
   function pickFiles() {
     return new Promise((resolve) => {
       const input = Object.assign(document.createElement("input"), { type: "file", multiple: true });
@@ -2622,6 +2759,7 @@ export async function mount(el, ctx, route, ui) {
     if (t === "image") pickImages().then((f) => addImagePins(f));
     if (t === "file") pickFiles().then((f) => addFilePins(f));
     if (t === "diagram") addDiagram();
+    if (t === "sheet") addSheet();
     if (t === "question") addQuestion();
     if (t === "next-question") nextQuestion();
     if (t === "frame" || t === "string" || t === "arrow" || t === "draw") setMode(t);

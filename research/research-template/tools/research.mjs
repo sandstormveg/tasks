@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Research tool — bundled from sandstormveg/Journal_system (tools/research.mjs). inputs:fb199e4c08e0d8ce
+// Research tool — bundled from sandstormveg/Journal_system (tools/research.mjs). inputs:b40f8e3585f6aa52
 // Do not edit here; rebuild with `npm run bundle-cli` in the app repository.
 
 // tools/research.mjs
@@ -1683,7 +1683,7 @@ function validateRecord(rec) {
       break;
     case "pin":
       if (!rec.board) errors.push("pin needs its board");
-      if (!["note", "card", "source", "quote", "link", "diagram", "question", "pr", "drawing", "frame"].includes(rec.kind)) errors.push(`unknown pin kind "${rec.kind}"`);
+      if (!["note", "card", "source", "quote", "link", "diagram", "question", "pr", "drawing", "sheet", "frame"].includes(rec.kind)) errors.push(`unknown pin kind "${rec.kind}"`);
       for (const k2 of ["x", "y"]) if (rec[k2] != null && !Number.isFinite(rec[k2])) errors.push(`pin ${k2} is not a number`);
       if (rec.kind === "card" && !rec.card) errors.push("card pin needs its card");
       if (rec.kind === "question" && (!Array.isArray(rec.options) || !rec.options.length)) errors.push("question pin needs its options");
@@ -1987,6 +1987,7 @@ var PIN_KINDS = {
   question: "Question",
   pr: "Pull request",
   drawing: "Drawing",
+  sheet: "Sheet",
   frame: "Frame"
 };
 var hasKey = (table, key) => Object.prototype.hasOwnProperty.call(table, key);
@@ -2007,6 +2008,7 @@ var SIZES2 = {
   diagram: [420, 300],
   question: [300, 230],
   pr: [280, 150],
+  sheet: [360, 220],
   frame: [640, 420]
 };
 function defaultSize(kind) {
