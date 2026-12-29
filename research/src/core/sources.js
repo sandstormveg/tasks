@@ -265,18 +265,32 @@ export function fromDataCite(a = {}) {
 // `corkboard: true` (the owner's tick box) asks the agent to build a Research board from the source;
 // the agent links it back as `board` (tools/research.mjs new-board --source).
 
-/** True when assist is on and there's an unanswered ask: a corkboard not built yet, or a prompt no agent note has answered since it last changed. */
+// `summarise` is when you asked for a summary (the Summarise button, or the setting that asks for every
+// new article). It's kept apart from `prompt`, which holds only your own words.
+
+const answeredSince = (s, at) => (s.agent_notes || []).some((n) => (Date.parse(n.date) || 0) >= (Date.parse(at || "") || 0));
+
+/** Can this be summarised by reading its page? Videos have their own summaries, from a transcript. */
+export const canSummarise = (s) => !!s?.url && ["article", "paper", "other"].includes(s.kind);
+
+/** The changes that ask for a summary: Assist on, and when you asked. */
+export const summarisePatch = (now) => ({ assist: true, summarise: now });
+
+/** Is a summary asked for and not written yet? */
+export const summaryWaiting = (s) => !!s && !s.deleted && s.assist === true && !!s.summarise && !answeredSince(s, s.summarise);
+
+/** True when assist is on and there's an unanswered ask: a corkboard not built yet, a summary, or a prompt no agent note has answered since it last changed. */
 export function assistWaiting(s) {
   if (!s || s.deleted || s.assist !== true) return false;
   if (s.corkboard === true && !s.board) return true;
-  if (!String(s.prompt || "").trim()) return false;
-  const asked = Date.parse(s.prompted || "") || 0;
-  return !(s.agent_notes || []).some((n) => (Date.parse(n.date) || 0) >= asked);
+  if (summaryWaiting(s)) return true;
+  return !!String(s.prompt || "").trim() && !answeredSince(s, s.prompted);
 }
 
 /** Sources with a prompt waiting, oldest ask first. */
 export function assistQueue(sources) {
-  return sources.filter(assistWaiting).sort((a, b) => String(a.prompted || a.added || "").localeCompare(String(b.prompted || b.added || "")));
+  const asked = (s) => String((summaryWaiting(s) && s.summarise) || s.prompted || s.added || "");
+  return sources.filter(assistWaiting).sort((a, b) => asked(a).localeCompare(asked(b)));
 }
 
 /** A new agent note: { id, author, date, text }. */

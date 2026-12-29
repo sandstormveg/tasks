@@ -6,6 +6,7 @@ import { html, raw, sheet, toast, on, debounce } from "../ui/dom.js";
 import { icon } from "../ui/icons.js";
 import {
   STATUSES, KINDS, makeSource, statusPatch, formatAuthors, findDuplicate, parseShared, cleanTags, tagCounts, guessTitle, searchSources,
+  canSummarise, summarisePatch,
 } from "../core/sources.js";
 import { lookupDoi } from "./lookup.js";
 import { suggestHomes, homesFrom } from "../core/deposit.js";
@@ -91,6 +92,8 @@ export async function capture(ctx, params, extra = {}) {
     ...extra,
   }, { now: ctx.now(), device: ctx.deviceName(), via: params.via || "share" });
   Object.assign(rec, statusPatch(rec, rec.status, ctx.now())); // saved as already read: finished now
+  // Settings › Library › Summarise new articles: ask as it lands.
+  if (ctx.settings().autoSummarise === true && rec.kind === "article" && canSummarise(rec)) Object.assign(rec, summarisePatch(ctx.now()));
   const saved = await ctx.store.put(rec);
   // extra.title is typed in the Add sheet; anything else came with the link.
   if (saved.doi) fillFromDoi(ctx, saved.id, { replaceTitle: extra.title ? undefined : saved.title }).catch(() => {});

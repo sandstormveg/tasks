@@ -118,6 +118,10 @@ went to. The tool lists them apart and won't pin or ask on them; work on the boa
   - `agent-note <id> --text "…"` saves your answer as an `agent_notes` entry (`author: claude`, dated). It's
     Markdown, shown in the app under the prompt as yours. Answer the whole prompt in one note; cite pages
     and say what you read versus inferred. The tool refuses when Assist is off.
+  - **Summarise**: `[summarise]` means they pressed Summarise (or asked for it on every new article). Read
+    the linked page and leave one agent note: a line on the main point, then what the page says, in short
+    bullets, with your own reading labelled. If the page is paywalled or won't open, say so in the note and
+    summarise only what you could read. If there's a prompt too, answer both in the same note.
   - **Turn into a corkboard**: when a source shows `[turn into a corkboard]` (`corkboard: true`, no
     `board` yet), build it: `new-board "<title>" --source <s-id>` makes the board, pins the source and
     links the board back on the source. Then `pin` the source's key ideas, quotes and related sources

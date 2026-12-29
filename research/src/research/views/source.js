@@ -8,7 +8,7 @@
 
 import { html, raw, on, debounce, autosize, sheet, toast } from "../../ui/dom.js";
 import { icon } from "../../ui/icons.js";
-import { STATUSES, KINDS, statusPatch, formatAuthors, normalizeUrl, siteOf, findDoi, assistWaiting } from "../../core/sources.js";
+import { STATUSES, KINDS, statusPatch, formatAuthors, normalizeUrl, siteOf, findDoi, assistWaiting, canSummarise, summarisePatch, summaryWaiting } from "../../core/sources.js";
 import { renderMarkdown } from "../../core/markdown.js";
 import { companionSettings, COMPANIONS } from "../../core/companions.js";
 import { portrait } from "../../ui/companion.js";
@@ -48,6 +48,7 @@ export async function mount(el, ctx, route, ui) {
       <div class="src-meta">${metaLine(s)}</div>
       <div class="status-seg" role="group" aria-label="Status">${Object.entries(STATUSES).map(([k, label]) => html`<button type="button" data-status="${k}" class="${s.status === k ? "on" : ""}">${label}</button>`)}</div>
       <button type="button" class="btn small fav-btn ${s.favourite ? "on" : ""}" data-act="fav" aria-pressed="${String(!!s.favourite)}">${raw(icon("star"))}${s.favourite ? "Favourite" : "Mark as favourite"}</button>
+      <button type="button" class="btn small" data-act="summarise" hidden>${raw(icon("sparkle"))}<span></span></button>
       <div class="field"><span class="label">Tags</span>${tagger.markup}</div>
       <label class="field"><span>Why I saved it</span><input class="input" data-f="why" value="${s.why || ""}" placeholder="One line for future you" autocomplete="off"></label>
       ${field("expect", "Before reading", "What do you expect it to argue?", { hint: "— a guess helps you notice what changes" })}
@@ -120,8 +121,13 @@ export async function mount(el, ctx, route, ui) {
     el.querySelector("[data-board-link]").innerHTML = String(board && !board.deleted ? html`Its corkboard: <a href="#/board/${board.id}">${board.title}</a>`
       : s.corkboard === true ? html`<span class="faint">An agent builds the board on its next pass.</span>` : "");
     el.querySelector("[data-assist-state]").textContent = !on_ ? "" : s.corkboard === true && !s.board ? (String(s.prompt || "").trim() ? "Waiting — an agent builds the board (with your prompt in mind) on its next pass." : "Waiting for the board. Add a prompt if you'd like it shaped a particular way.")
-      : !String(s.prompt || "").trim() ? "Write what you'd like and an agent picks it up on its next pass."
+      : summaryWaiting(s) ? "Waiting — an agent reads the page and leaves a summary here on its next pass."
+      : !String(s.prompt || "").trim() ? s.summarise ? "Answered. Write a prompt to ask for more." : "Write what you'd like and an agent picks it up on its next pass."
       : assistWaiting(s) ? "Waiting — an agent picks this up on its next pass." : "Answered. Change the prompt to ask again.";
+    const sum = el.querySelector("[data-act=summarise]");
+    sum.hidden = !canSummarise(s);
+    sum.disabled = summaryWaiting(s);
+    sum.lastChild.textContent = summaryWaiting(s) ? "Summary on its way" : s.summarise ? "Summarise again" : "Summarise";
     const ns = s.agent_notes || [];
     const cs = companionSettings(ctx.settings());
     el.querySelector("[data-agent-notes]").innerHTML = String(ns.length ? html`${[...ns].reverse().map((n) => html`<article class="agent-note">
@@ -209,6 +215,13 @@ export async function mount(el, ctx, route, ui) {
       b.classList.toggle("on", s.favourite);
       b.setAttribute("aria-pressed", String(s.favourite));
       b.lastChild.textContent = s.favourite ? "Favourite" : "Mark as favourite";
+    }
+    if (act === "summarise") {
+      await flush.flush();
+      const { assist, summarise } = s;
+      await save(summarisePatch(ctx.now()));
+      renderAssist();
+      toast("Summary asked for. It appears under Assist.", { action: "Undo", onAction: async () => { await save({ assist, summarise }); renderAssist(); } });
     }
     if (act === "add-quote") {
       const q = await sheet({

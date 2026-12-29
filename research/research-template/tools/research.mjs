@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Research tool — bundled from sandstormveg/Journal_system (tools/research.mjs). inputs:b40f8e3585f6aa52
+// Research tool — bundled from sandstormveg/Journal_system (tools/research.mjs). inputs:67f33d85e0f4167a
 // Do not edit here; rebuild with `npm run bundle-cli` in the app repository.
 
 // tools/research.mjs
@@ -1152,6 +1152,7 @@ var FIELD_ORDER = {
     "assist",
     "prompt",
     "prompted",
+    "summarise",
     "corkboard",
     "board",
     "agent_notes",
@@ -1952,15 +1953,17 @@ function tagCounts(sources) {
   for (const s of sources) if (!s.deleted) for (const t of s.tags || []) m.set(t, (m.get(t) || 0) + 1);
   return [...m.entries()].sort((a, b2) => b2[1] - a[1] || a[0].localeCompare(b2[0]));
 }
+var answeredSince = (s, at) => (s.agent_notes || []).some((n) => (Date.parse(n.date) || 0) >= (Date.parse(at || "") || 0));
+var summaryWaiting = (s) => !!s && !s.deleted && s.assist === true && !!s.summarise && !answeredSince(s, s.summarise);
 function assistWaiting2(s) {
   if (!s || s.deleted || s.assist !== true) return false;
   if (s.corkboard === true && !s.board) return true;
-  if (!String(s.prompt || "").trim()) return false;
-  const asked = Date.parse(s.prompted || "") || 0;
-  return !(s.agent_notes || []).some((n) => (Date.parse(n.date) || 0) >= asked);
+  if (summaryWaiting(s)) return true;
+  return !!String(s.prompt || "").trim() && !answeredSince(s, s.prompted);
 }
 function assistQueue2(sources) {
-  return sources.filter(assistWaiting2).sort((a, b2) => String(a.prompted || a.added || "").localeCompare(String(b2.prompted || b2.added || "")));
+  const asked = (s) => String(summaryWaiting(s) && s.summarise || s.prompted || s.added || "");
+  return sources.filter(assistWaiting2).sort((a, b2) => asked(a).localeCompare(asked(b2)));
 }
 function makeAgentNote2(text2, { author, now }) {
   return { id: newId("an", now), author, date: now, text: String(text2 || "").trim() };
@@ -3542,6 +3545,7 @@ function describe(s) {
   if (s.assist === true || s.prompt) {
     out.push("", `## Assist \u2014 ${s.assist === true ? "on" : "off"}${assistWaiting2(s) ? " \xB7 waiting for an answer" : ""}`);
     if (s.corkboard === true) out.push(s.board ? `Corkboard: built (${s.board})` : 'Corkboard: asked for, not built yet \u2014 new-board "<title>" --source ' + s.id);
+    if (summaryWaiting(s)) out.push("Summary: asked for \u2014 read the linked page and answer with one agent-note (say what the page says, and label your own reading).");
     if (s.prompt) out.push(`Their prompt${s.prompted ? ` (${String(s.prompted).slice(0, 16).replace("T", " ")})` : ""}:`, s.prompt.trim());
   }
   if (s.agent_notes?.length) out.push("", "## Agent notes", ...s.agent_notes.map((n) => `- ${String(n.date).slice(0, 16).replace("T", " ")} \xB7 ${n.author}: ${n.text}`));
@@ -3850,8 +3854,8 @@ ${rel2}`);
       const list = a.all ? [...sources.filter((x) => x.assist === true), ...exps.filter((x) => x.assist === true)] : [...assistQueue2(sources), ...assistQueue(exps)];
       if (a.json) return json(list);
       print(list.length ? list.map((x) => x.type === "experiment" ? `${x.id}  [experiment] ${x.title || x.question || ""}${assistWaiting(x) ? "" : "  (answered)"}
-    \u2192 ${String(x.prompt || "(no prompt yet)").trim().split("\n")[0].slice(0, 160)}` : `${line(x)}${assistWaiting2(x) ? "" : "  (answered)"}${x.corkboard === true ? x.board ? `  [corkboard ${x.board}]` : "  [turn into a corkboard]" : ""}
-    \u2192 ${String(x.prompt || "(no prompt yet)").trim().split("\n")[0].slice(0, 160)}`).join("\n") : a.all ? "No source has Assist on." : "No prompts waiting.");
+    \u2192 ${String(x.prompt || "(no prompt yet)").trim().split("\n")[0].slice(0, 160)}` : `${line(x)}${assistWaiting2(x) ? "" : "  (answered)"}${x.corkboard === true ? x.board ? `  [corkboard ${x.board}]` : "  [turn into a corkboard]" : ""}${summaryWaiting(x) ? "  [summarise]" : ""}
+    \u2192 ${String(x.prompt || (x.summarise ? "Summarise this" : "(no prompt yet)")).trim().split("\n")[0].slice(0, 160)}`).join("\n") : a.all ? "No source has Assist on." : "No prompts waiting.");
       return list;
     }
     case "agent-note": {

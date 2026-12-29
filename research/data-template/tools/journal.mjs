@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Living Journal steward tool — bundled from sandstormveg/Journal_system (tools/journal.mjs). inputs:4ea4572d801fdad3
+// Living Journal steward tool — bundled from sandstormveg/Journal_system (tools/journal.mjs). inputs:2a414ae99625ddb9
 // Do not edit here; rebuild with `npm run bundle-cli` in the app repository.
 
 // tools/journal.mjs
@@ -1152,6 +1152,7 @@ var FIELD_ORDER = {
     "assist",
     "prompt",
     "prompted",
+    "summarise",
     "corkboard",
     "board",
     "agent_notes",

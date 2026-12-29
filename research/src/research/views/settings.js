@@ -89,6 +89,7 @@ export async function mount(el, ctx, route, ui) {
       ${subhead("Library")}
       <div class="card flat">
         ${toggle(`data-lib-previews`, s.libraryPreviews !== false, "Show website previews", "The page's picture, icon and a line about it, on cards in the Library and the Deposit. Fetched once by Claude's research tool (previews --library), sending only the link, and saved with each source. Nothing is fetched while you browse.")}
+        ${toggle("data-auto-summarise", s.autoSummarise === true, "Summarise new articles", "Each article link you save on this device asks an agent for a summary, as the Summarise button on its page does. The agent reads the linked page and leaves its summary under Assist. It uses some of your Claude allowance per article. Set it on each device you save from.")}
       </div>
       ${subhead("Writing")}
       <div class="card flat">
@@ -152,6 +153,7 @@ export async function mount(el, ctx, route, ui) {
   on(el, "click", "[data-theme]", async (e, b) => { await ctx.saveSettings({ theme: b.dataset.theme }); render(); });
   on(el, "change", "[data-write-zen]", async (e, f) => { await ctx.saveSettings({ writeZen: f.checked }); toast(f.checked ? "Writing opens in focus mode" : "Writing opens in the page"); });
   on(el, "change", "[data-lib-previews]", async (e, f) => { await ctx.saveSettings({ libraryPreviews: f.checked }); toast(f.checked ? "Cards show website previews" : "Previews hidden"); });
+  on(el, "change", "[data-auto-summarise]", async (e, f) => { await ctx.saveSettings({ autoSummarise: f.checked }); toast(f.checked ? "New articles ask for a summary" : "New articles aren't summarised"); });
   on(el, "change", "[data-show-game]", async (e, f) => { await ctx.saveSettings({ showGameBoard: f.checked }); toast(f.checked ? "The game board shows in Boards" : "The game board is hidden"); });
   on(el, "change", "[data-cork-autofit]", async (e, f) => { await ctx.saveSettings({ corkAutoFit: f.checked }); toast(f.checked ? "Pin text fits its card" : "Pin text keeps its size"); });
   // Strings: each chip saves as you pick it, and the board picks it up next time it draws.
