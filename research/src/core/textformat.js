@@ -129,6 +129,7 @@ export function cleanPinStyle(st) {
   if (ALIGN_SET.has(st.align)) out.align = st.align;
   if (st.bold === true) out.bold = true;
   if (st.italic === true) out.italic = true;
+  if (st.plain === true) out.plain = true; // a text box: words only, no paper behind them (Silica, 30 Dec)
   return Object.keys(out).length ? out : undefined;
 }
 

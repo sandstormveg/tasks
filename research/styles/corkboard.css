@@ -41,6 +41,7 @@ body.board-mode .content { max-width: none; padding: 0; }
   font-family: var(--font-write);
 }
 .pin .pin-body { position: absolute; inset: 0; padding: 22px 14px 12px; overflow: hidden; }
+.pin.sel:not(.pin-frame) > .pin-body { overflow-y: auto; scrollbar-width: thin; }
 .pin.sel { outline: 3px solid #ffd166; outline-offset: 3px; }
 .pin.target { outline: 3px dashed #c62828; outline-offset: 4px; }
 .pin.flash { animation: pin-flash 0.6s ease-in-out 3; }
@@ -725,3 +726,7 @@ body.board-mode .content { max-width: none; padding: 0; }
 .sht-edit .sht-names input { font-weight: 600; }
 .sht-edit .sht-names td { background: #f4efe4; }
 .sht-edit .sht-above input { font-style: italic; opacity: .85; }
+/* A text box: just the words, no paper, shadow or pin (Silica, 30 Dec). */
+.pin.ps-plain:not(.sel) { background: transparent; box-shadow: none; }
+.pin.ps-plain .pushpin { display: none; }
+.pin.ps-plain.sel { background: rgba(255, 255, 255, 0.12); box-shadow: none; }

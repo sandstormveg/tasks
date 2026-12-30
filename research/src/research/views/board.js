@@ -39,7 +39,7 @@ import { tidyFrame } from "../tidy.js";
 import { saveFile, MAX_FILE } from "../donut.js";
 import { fileOf, fileKind, fileSize, openKept } from "../files.js";
 import { INKS, NIBS, drawingOf, addStroke, eraseAt, sameDrawing, simplify, pathOf } from "../../core/drawing.js";
-import { ASSIST_WHO, assistTag, assistPatch, canAssist } from "../assist-tags.js";
+import { ASSIST_WHO, assistTag, assistPatch, canAssist, customWho } from "../assist-tags.js";
 import { formatted } from "../../ui/textformat.js";
 import { previewUrlOf, isWebUrl, cleanPreview } from "../../core/preview.js";
 import { videoIdOfUrl, getYouTubeThumbnail, fetchVideoDetails } from "../../core/youtube.js";
@@ -147,6 +147,7 @@ export async function mount(el, ctx, route, ui) {
     <div class="cork-style cork-pen" id="cork-pen" role="toolbar" aria-label="Pen" hidden></div>
     <div class="cork-add-menu" id="cork-add-menu" role="menu" aria-label="Add to the board" hidden>
       <button type="button" role="menuitem" data-tool="note">${raw(icon("edit"))}<span>Note</span></button>
+      <button type="button" role="menuitem" data-tool="text">${raw(icon("edit"))}<span>Text</span></button>
       <button type="button" role="menuitem" data-tool="source">${raw(icon("bookmark"))}<span>Source</span></button>
       <button type="button" role="menuitem" data-tool="card">${raw(icon("sparkle"))}<span>Card</span></button>
       <button type="button" role="menuitem" data-tool="image">${raw(icon("camera"))}<span>Picture</span></button>
@@ -612,7 +613,7 @@ export async function mount(el, ctx, route, ui) {
   const atlasEntries = new Map();
 
   // Frames, notes and pictures resize from their corner (a card keeps its card shape; a picture keeps its own).
-  const resizable = (p) => (p.kind === "frame" && !p.collapsed) || p.kind === "note" || p.kind === "diagram" || p.kind === "sheet" || p.kind === "drawing" || p.kind === "question" || p.kind === "pr" || p.kind === "quote" || p.kind === "link" || p.kind === "source";
+  const resizable = (p) => (p.kind === "frame" && !p.collapsed) || p.kind === "note" || p.kind === "diagram" || p.kind === "sheet" || p.kind === "drawing" || p.kind === "question" || p.kind === "pr" || p.kind === "quote" || p.kind === "link" || p.kind === "source" || p.kind === "card";
   const MIN = { frame: [220, 140], note: [120, 80], diagram: [180, 120], sheet: [180, 100], drawing: [20, 20] };
 
   // What a pin's drawing comes from; when none of it has changed, the pin isn't drawn again.
@@ -911,9 +912,13 @@ export async function mount(el, ctx, route, ui) {
     const choice = await sheet({
       title: "Who is this note for?",
       body: html`<div class="btn-row">${ASSIST_WHO.map((w) => html`<button class="btn ${t?.id === w.id ? "primary" : ""}" data-pick="${w.id}">${w.name}</button>`)}</div>
+        <div class="btn-row"><input class="input" data-who placeholder="Or type a name" value="${t && !ASSIST_WHO.some((w) => w.id === t.id) ? t.id : ""}"><button class="btn" data-pick-typed>Tag</button></div>
         <p class="small muted">The note gets a tag with their name, and they are told within about 15 minutes while the PC is on.</p>`,
       foot: t ? html`<button class="btn" data-pick="">Remove tag</button><button class="btn" data-pick="${t.done ? "open" : "done"}">${t.done ? "Not done yet" : "Mark done"}</button>` : "",
-      setup: (d, close) => { for (const b of d.querySelectorAll("[data-pick]")) b.addEventListener("click", () => close(b.dataset.pick)); },
+      setup: (d, close) => { for (const b of d.querySelectorAll("[data-pick]")) b.addEventListener("click", () => close(b.dataset.pick));
+        const box = d.querySelector("[data-who]"), typed = () => { const v = customWho(box.value); if (v) close(v); };
+        d.querySelector("[data-pick-typed]").addEventListener("click", typed);
+        box.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); typed(); } }); },
     });
     if (choice === undefined) return;
     const now2 = pinById(id);
@@ -941,7 +946,7 @@ export async function mount(el, ctx, route, ui) {
     if (!p) { selEl.hidden = true; return; }
     selEl.hidden = false;
     selEl.innerHTML = String(html`
-      ${p.kind === "card" ? html`<button class="btn small" data-sel="open">${raw(icon("external"))}Open</button>` : html`<button class="btn small" data-sel="zoom">${raw(icon("search"))}Zoom</button>`}
+      ${p.kind === "card" ? html`<button class="btn small" data-sel="open">${raw(icon("external"))}Open</button><button class="btn small" data-sel="picture">Picture</button>` : html`<button class="btn small" data-sel="zoom">${raw(icon("search"))}Zoom</button>`}
       ${p.kind !== "card" && p.kind !== "source" ? html`<button class="btn small" data-sel="edit">${raw(icon("edit"))}Edit</button>` : ""}
       ${p.kind === "diagram" ? html`<button class="btn small" data-sel="explode" title="Turn this diagram into notes and arrows you can move">Explode</button>` : ""}
       ${p.kind === "frame" && !p.collapsed ? html`<button class="btn small" data-sel="tidy" title="Move its cards to the top and fit the frame round them">Tidy</button>` : ""}
@@ -1586,6 +1591,10 @@ export async function mount(el, ctx, route, ui) {
   vp.addEventListener("wheel", (e) => {
     if (e.target.closest("[data-inline-editor]")) return;
     if (e.target.closest(".pin[data-lod='3'] .pin-page") && !e.ctrlKey && !e.metaKey) return; // scroll a card's page
+    const readBody = !e.ctrlKey && !e.metaKey && e.target.closest(".pin.sel:not(.pin-frame) .pin-body");
+    if (readBody && readBody.scrollHeight > readBody.clientHeight + 1) { // scroll a selected note while reading it (Silica, 30 Dec)
+      e.preventDefault(); readBody.scrollTop += e.deltaMode === 1 ? e.deltaY * 16 : e.deltaY; return;
+    }
     e.preventDefault();
     const r = vpRect();
     // Trackpad pinch and ctrl/cmd+wheel zoom; so does a mouse wheel (whole notches, no sideways motion). Two-finger scroll pans.
@@ -2230,9 +2239,26 @@ export async function mount(el, ctx, route, ui) {
     toast("Written as a diagram; tap Edit to see its Mermaid", { timeout: 4000 });
   }
 
-  async function addNote({ at = null } = {}) {
-    if (inlineNotesEnabled()) {
-      const pin = await addPin({ kind: "note", title: "", body: "" }, at ? { at } : { near: selected });
+  // Silica, 30 Dec: a card with no picture (or the wrong one) gets a new one from a pasted picture link.
+  async function changeCardPicture(id) {
+    const p = pinById(id), c = p && cardsById[p.card];
+    if (!c) return;
+    const url = await sheet({
+      title: "Card picture",
+      body: html`<input class="input" data-url type="url" placeholder="Paste a picture link (https://…)" value="${c.img || ""}"><p class="small muted">Right-click a picture on any web page, choose Copy image address, and paste it here. Empty removes the picture.</p>`,
+      foot: html`<button class="btn primary" data-ok>Save</button>`,
+      setup: (d, close) => { const box = d.querySelector("[data-url]"); box.focus(); const ok = () => close(box.value.trim());
+        d.querySelector("[data-ok]").addEventListener("click", ok); box.addEventListener("keydown", (e) => { if (e.key === "Enter") ok(); }); },
+    });
+    if (url === undefined || (url && !/^https:\/\//i.test(url))) { if (url) toast("That needs to be an https:// picture link", { timeout: 4000 }); return; }
+    await st.put({ ...c, img: url || undefined, updated: now() });
+    cardsById[c.id] = ctx.store.get(c.id) || { ...c, img: url };
+    toast(url ? "Picture changed" : "Picture removed", { timeout: 3000 });
+  }
+
+  async function addNote({ at = null, plain = false } = {}) {
+    if (inlineNotesEnabled() || plain) {
+      const pin = await addPin({ kind: "note", title: "", body: "", ...(plain ? { style: { plain: true } } : {}) }, at ? { at } : { near: selected });
       startInlineEdit(pin.id, true);
       return;
     }
@@ -2447,7 +2473,7 @@ export async function mount(el, ctx, route, ui) {
   function styleClasses(p) {
     const st = cleanPinStyle(p.style);
     if (!st) return "";
-    return [" styled", typeof st.size === "string" && `ps-${st.size}`, st.colour && `ps-c-${st.colour}`, st.font && `ps-f-${st.font}`, st.align && `ps-a-${st.align}`, st.bold && "ps-b", st.italic && "ps-i"].filter(Boolean).join(" ");
+    return [" styled", typeof st.size === "string" && `ps-${st.size}`, st.colour && `ps-c-${st.colour}`, st.font && `ps-f-${st.font}`, st.align && `ps-a-${st.align}`, st.bold && "ps-b", st.italic && "ps-i", st.plain && "ps-plain"].filter(Boolean).join(" ");
   }
   // ---- text size: fixed (a preset or any px) or fitted to the card
   // Auto-size is a fit-to-box search: the largest size whose text still fits the card, between
@@ -2754,6 +2780,7 @@ export async function mount(el, ctx, route, ui) {
     if (t === "add") { setAddOpen(!addOpen); return; }
     setAddOpen(false);
     if (t === "note") addNote();
+    if (t === "text") addNote({ plain: true });
     if (t === "card") addCardPin();
     if (t === "source") addSourcePin();
     if (t === "image") pickImages().then((f) => addImagePins(f));
@@ -2774,6 +2801,7 @@ export async function mount(el, ctx, route, ui) {
     const a = b.dataset.sel;
     if (a === "open" || a === "zoom") openPin(selected);
     if (a === "edit") editPin(selected);
+    if (a === "picture") changeCardPicture(selected);
     if (a === "connect") { if (connectFrom) { connectFrom = null; hideHint(); renderSelection(); } else startConnect(); }
     if (a === "delete") { if (multi.size > 1) removeMany([...multi]); else removePin(selected); }
     if (a === "align") alignSelection(b.dataset.how);

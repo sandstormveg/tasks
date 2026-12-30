@@ -8,6 +8,7 @@ export const ASSIST_WHO = [
   { id: "joy", name: "Joy" },
   { id: "world-director", name: "World Director" },
   { id: "sentaur", name: "Sentaur" },
+  { id: "joydot", name: "JoyDot" },
 ];
 const NOT_FOR = new Set(["frame", "question", "pr"]);
 
@@ -20,6 +21,9 @@ export function assistTag(pin) {
   if (!id || !canAssist(pin)) return null;
   return { id, name: ASSIST_WHO.find((w) => w.id === id)?.name || id.slice(0, 40), done: !!pin.assist_done };
 }
+
+/** A typed name as a tag id: lowercase, letters, digits and dashes (Silica, 30 Dec: tag anyone by name). */
+export const customWho = (s) => String(s || "").trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40);
 
 /** What to save for a choice: someone's id, "done", "open" (not done after all) or "" (no tag). */
 export function assistPatch(pin, choice, now) {
