@@ -198,6 +198,29 @@
       ok(document.querySelectorAll("#tree-groups .tree-node").length === state.history.length, "not drawn");
       switchToTab("active");
     },
+    async "Request a change: click a task, say what, and one private file is saved"() {
+      switchToTab("active");
+      const root = await until("the button", () => el("#request-change")).then(() => el("#request-change").shadowRoot);
+      const before = Object.keys(files).filter((k) => k.includes("requests/")).length;
+      const c = card("Paint the shed") || [...document.querySelectorAll("#active-view .task-card")][0], title = c.querySelector(".task-title");
+      title.scrollIntoView({ block: "center" });
+      el("#request-change-btn").click();
+      const r = title.getBoundingClientRect(), at = { bubbles: true, cancelable: true, composed: true, clientX: r.left + 5, clientY: r.top + r.height / 2, button: 0 };
+      let heard = 0;
+      const hear = () => heard++;
+      document.addEventListener("click", hear);
+      title.dispatchEvent(new PointerEvent("pointerdown", at)); title.dispatchEvent(new PointerEvent("pointerup", at)); title.dispatchEvent(new MouseEvent("click", at));
+      document.removeEventListener("click", hear);
+      ok(!heard, "the page heard the click");
+      await until("the box", () => !root.querySelector(".panel").hidden);
+      root.querySelector("textarea").value = "Make this blue";
+      root.querySelector(".panel").requestSubmit();
+      await until("saved", () => Object.keys(files).filter((k) => k.includes("requests/")).length === before + 1);
+      const key = Object.keys(files).filter((k) => k.includes("requests/")).pop(), saved = JSON.parse(files[key].text);
+      ok(key.startsWith(PRI + ":requests/r-"), key);
+      ok(saved.change === "Make this blue" && saved.who === "joy" && saved.target.task && saved.target.text, JSON.stringify(saved));
+      await until("nothing waiting", () => localStorage.getItem("change_requests_waiting") === "[]");
+    },
     async "nothing surprised us with a pop-up"() { ok(!alerts.length, alerts.join(" / ")); },
   };
   for (const [name, test] of Object.entries(tests)) {

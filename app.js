@@ -4170,6 +4170,13 @@ function updateHudClock() {
 updateHudClock();
 setInterval(updateHudClock, 1000);
 
+// "Request a change": the same file Research uses (its source is src/ui/request-change.js in Journal_system).
+// If it can't load, only its button goes.
+import("./request-change.js?v=1").then((m) => m.installRequestChange({
+  button: el("#request-change-btn"), app: "Tasks", repo: () => PRIVATE_REPO, token: getToken,
+  toast: (message) => showToast({ message, duration: 5000 }),
+})).catch(() => el("#request-change-btn").remove());
+
 if ("serviceWorker" in navigator) {
   navigator.serviceWorker.register("sw.js").catch(() => {});
   window.addEventListener("load", () => setTimeout(warmApps, 3000));
