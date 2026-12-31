@@ -167,10 +167,22 @@ async function boot() {
       window.scrollTo(0, 0);
       current = { cleanup: () => cleanups.forEach((f) => f()) };
       const ret = await mod.mount(viewEl, ctx, r, ui);
+      try { sessionStorage.removeItem("reloaded-for-update"); } catch { /* fine */ }
       if (typeof ret === "function") cleanups.push(ret);
       fillIcons(content);
     } catch (err) {
       console.error(err);
+      // A deploy while the app is open leaves the old shared modules loaded in this page, and a newly opened view
+      // asks them for something they don't have yet ("does not provide an export named …"). A fresh load fixes it,
+      // so reload once; the flag stops a loop if the files really are broken (Silica, 31 Dec).
+      let first = false;
+      if (/does not provide an export|dynamically imported module|Importing a module script failed/i.test(String(err?.message))) {
+        try { first = !sessionStorage.getItem("reloaded-for-update"); if (first) sessionStorage.setItem("reloaded-for-update", "1"); } catch { /* no storage: show the error */ }
+      }
+      if (first) {
+        location.reload();
+        return;
+      }
       content.innerHTML = `<div class="empty"><h3>Couldn't open this page</h3><p class="muted">${String(err.message || err).replace(/</g, "&lt;")}</p><p><a href="#/today">Back to Today</a></p></div>`;
     }
   }
