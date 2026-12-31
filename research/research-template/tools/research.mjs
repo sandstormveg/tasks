@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Research tool — bundled from sandstormveg/Journal_system (tools/research.mjs). inputs:75fed1bc372d0092
+// Research tool — bundled from sandstormveg/Journal_system (tools/research.mjs). inputs:5d5ef6c365f6a991
 // Do not edit here; rebuild with `npm run bundle-cli` in the app repository.
 
 // tools/research.mjs
@@ -2142,9 +2142,11 @@ function boardSummary(parts) {
 }
 var center = (p) => ({ x: p.x + p.w / 2, y: p.y + p.h / 2 });
 var inside = (pt, f) => pt.x >= f.x && pt.x <= f.x + f.w && pt.y >= f.y && pt.y <= f.y + f.h;
+var area = (p) => p.w * p.h;
 function framesOf(pin, pins) {
   const c = center(pin);
-  return pins.filter((f) => f.kind === "frame" && f.id !== pin.id && inside(c, f)).sort((a, b2) => a.w * a.h - b2.w * b2.h);
+  const own = pin.kind === "frame" ? area(pin) : 0;
+  return pins.filter((f) => f.kind === "frame" && f.id !== pin.id && area(f) > own && inside(c, f)).sort((a, b2) => area(a) - area(b2));
 }
 function addressOf(pin, pins, cardsById = {}) {
   if (pin.kind === "frame" && pin.address) return { ...pin.address, frame: pin.id };
