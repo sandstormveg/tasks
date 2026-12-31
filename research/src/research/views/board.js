@@ -18,7 +18,7 @@ import { html, raw, on, sheet, toast, confirmSheet, promptSheet, debounce } from
 import { icon } from "../../ui/icons.js";
 import {
   PIN_KINDS, TIERS, PIN_COLORS, makePin, makeString, synthesisPatch, unsynthesisePatch, boardParts, boardSummary,
-  placeNear, tiltOf, boundsOf, framesOf, defaultSize, stringCurve, stringLook, stringAnchor, offsetFromPoint,
+  placeNear, tiltOf, boundsOf, framesOf, drawOrder, defaultSize, stringCurve, stringLook, stringAnchor, offsetFromPoint,
   cleanStringOffset, stringLabelSpot, makeArrow, arrowGeometry, arrowLook, ARROW_HEADS, isOpenQuestion, answerPatch, QUESTION_PRESETS, boardNoAi, boardArchived } from "../../core/boards.js";
 import { readXlsx } from "../../core/xlsx.js";
 import { sheetRows, sheetParts, headerAt, sheetCsv, columnTotals, sortRows, sheetSize, sheetFileName, SHEET_STARTER, MAX_SHEET_CELLS } from "../../core/sheet.js";
@@ -35,7 +35,7 @@ import { renderMarkdown, renderInline, stripHeadingPrefix } from "../../core/mar
 import { cardFace, cardPage, addEntry, wireCardArt } from "../cards.js";
 import { stringsBlock, wireStringsBlock } from "../string-settings.js";
 import { saveImages, pickImages, imageOf, imagePinSize } from "../images.js";
-import { tidyFrame } from "../tidy.js";
+import { planTidy } from "../tidy.js";
 import { saveFile, MAX_FILE } from "../donut.js";
 import { fileOf, fileKind, fileSize, openKept } from "../files.js";
 import { INKS, NIBS, drawingOf, addStroke, eraseAt, sameDrawing, simplify, pathOf } from "../../core/drawing.js";
@@ -840,8 +840,9 @@ export async function mount(el, ctx, route, ui) {
     const live = new Set(parts.pins.map((p) => p.id));
     for (const [id, node] of pinEls) if (!live.has(id) && id !== inlineEditId) { node.remove(); pinEls.delete(id); }
     lifted = liftFor(selected);
-    // Frames first so they sit underneath.
-    const order = [...parts.pins].sort((a, b) => (a.kind === "frame") === (b.kind === "frame") ? 0 : a.kind === "frame" ? -1 : 1);
+    // Frames first so they sit underneath, and the biggest frames first of all: a frame inside another is
+    // drawn over it, so you can grab and move it (drawn under, the outer frame covered it).
+    const order = [...parts.pins].sort(drawOrder);
     // Moving the note you're writing would drop your cursor, so the others are put before and after it instead.
     let writing = inlineEditId && pinEls.get(inlineEditId);
     const created = order.some((p) => !pinEls.has(p.id));
@@ -1876,37 +1877,10 @@ export async function mount(el, ctx, route, ui) {
     history.cut();
   }
 
-  // Tidy a frame: its cards packed at the top, the frame fitted round them (src/core/arrange.js).
+  // Tidy a frame: its cards packed at the top, the frame fitted round them (src/research/tidy.js).
   // "Keep tidy" on a frame does it again whenever something in it changes, on any device.
   function tidyPlan(f) {
-    const pins = allPins();
-    const inside = pins.filter((c) => c.id !== f.id && framesOf(c, pins)[0]?.id === f.id);
-    // Something drawn over a card goes where the card goes; a drawing on its own is packed like a card.
-    const over = new Map();
-    for (const d of inside.filter((c) => c.kind === "drawing")) {
-      const x = d.x + d.w / 2, y = d.y + d.h / 2;
-      const host = inside.find((c) => c.kind !== "drawing" && x > c.x && x < c.x + c.w && y > c.y && y < c.y + c.h);
-      if (host) over.set(d.id, host.id);
-    }
-    const kids = inside.filter((c) => !over.has(c.id));
-    const { moves, size } = tidyFrame(f, kids);
-    const out = new Map();
-    for (const [id, to] of Object.entries(moves)) {
-      const q = pinById(id);
-      out.set(id, { ...q, ...to });
-      if (q.kind === "frame") {
-        for (const c of pins) {
-          if (c.id === q.id || moves[c.id] || !framesOf(c, pins).some((g) => g.id === q.id)) continue;
-          out.set(c.id, { ...c, x: c.x + to.x - q.x, y: c.y + to.y - q.y });
-        }
-      }
-    }
-    for (const [id, host] of over) {
-      const to = moves[host], h = pinById(host), d = pinById(id);
-      if (to && h && d) out.set(id, { ...d, x: d.x + to.x - h.x, y: d.y + to.y - h.y });
-    }
-    if (size) out.set(f.id, { ...(out.get(f.id) || f), ...size });
-    return [...out.values()];
+    return planTidy(f, allPins(), framesOf);
   }
   async function tidy(id, { quiet = false } = {}) {
     const f = pinById(id);

@@ -345,10 +345,28 @@ export function boardSummary(parts) {
 const center = (p) => ({ x: p.x + p.w / 2, y: p.y + p.h / 2 });
 const inside = (pt, f) => pt.x >= f.x && pt.x <= f.x + f.w && pt.y >= f.y && pt.y <= f.y + f.h;
 
-/** The frames a pin sits inside, innermost (smallest) first. */
+const area = (p) => p.w * p.h;
+
+/**
+ * The frames a pin sits inside, innermost (smallest) first. A frame can only sit inside a bigger frame:
+ * judged by its centre alone, a big frame dropped over a small one counted as inside it, and the two
+ * held each other. Dragging or tidying the small frame then dragged the big one (and everything in it)
+ * along, which is why nested frames wouldn't move and Tidy threw cards into other frames (Silica, 31 Dec).
+ */
 export function framesOf(pin, pins) {
   const c = center(pin);
-  return pins.filter((f) => f.kind === "frame" && f.id !== pin.id && inside(c, f)).sort((a, b) => a.w * a.h - b.w * b.h);
+  const own = pin.kind === "frame" ? area(pin) : 0;
+  return pins.filter((f) => f.kind === "frame" && f.id !== pin.id && area(f) > own && inside(c, f)).sort((a, b) => area(a) - area(b));
+}
+
+/**
+ * The order pins are drawn in: frames underneath everything else, and among frames the biggest first, so a
+ * frame inside another is drawn over it and can be picked up. Ties keep their order (sort is stable).
+ */
+export function drawOrder(a, b) {
+  const fa = a.kind === "frame", fb = b.kind === "frame";
+  if (fa !== fb) return fa ? -1 : 1;
+  return fa ? area(b) - area(a) : 0;
 }
 
 /**
