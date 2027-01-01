@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Research tool — bundled from sandstormveg/Journal_system (tools/research.mjs). inputs:5d5ef6c365f6a991
+// Research tool — bundled from sandstormveg/Journal_system (tools/research.mjs). inputs:8433223612f63567
 // Do not edit here; rebuild with `npm run bundle-cli` in the app repository.
 
 // tools/research.mjs
@@ -1977,7 +1977,23 @@ var COLOUR_SET = new Set(COLOURS.map(([k2]) => k2));
 var PIN_FONTS = [["", "Serif"], ["sans", "Sans"], ["type", "Typewriter"], ["hand", "Hand"]];
 var PIN_ALIGNS = [["", "Left"], ["center", "Centre"], ["right", "Right"]];
 var FONT_SET = new Set(PIN_FONTS.map(([k2]) => k2).filter(Boolean));
+var PIN_MIN_PX = 1;
+var PIN_MAX_PX = 72;
 var ALIGN_SET = new Set(PIN_ALIGNS.map(([k2]) => k2).filter(Boolean));
+function cleanPinStyle(st) {
+  if (!st || typeof st !== "object") return void 0;
+  const out = {};
+  if (SIZE_SET.has(st.size)) out.size = st.size;
+  else if (typeof st.size === "number" && Number.isFinite(st.size) || /^\d+(\.\d+)?$/.test(st.size ?? "")) out.size = Math.max(PIN_MIN_PX, Math.min(PIN_MAX_PX, Math.round(Number(st.size))));
+  if (st.fit === "auto" || st.fit === "fixed") out.fit = st.fit;
+  if (COLOUR_SET.has(st.colour)) out.colour = st.colour;
+  if (FONT_SET.has(st.font)) out.font = st.font;
+  if (ALIGN_SET.has(st.align)) out.align = st.align;
+  if (st.bold === true) out.bold = true;
+  if (st.italic === true) out.italic = true;
+  if (st.plain === true) out.plain = true;
+  return Object.keys(out).length ? out : void 0;
+}
 
 // src/core/boards.js
 var PIN_KINDS = {
@@ -2056,6 +2072,8 @@ function makePin(fields = {}, { now, author = "self" } = {}) {
     w: round(fields.w || size.w),
     h: round(fields.h || size.h),
     color: PIN_COLORS.includes(fields.color) ? fields.color : void 0,
+    ...cleanPinStyle(fields.style) ? { style: cleanPinStyle(fields.style) } : {},
+    // a text box is born without paper
     card: fields.card || void 0,
     source: fields.source || void 0,
     url: fields.url || void 0,

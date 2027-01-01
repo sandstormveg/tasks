@@ -103,6 +103,7 @@ export async function mount(el, ctx, route, ui) {
         </select></label>
         ${toggle(`data-inline-notes`, inlineNotesOn(), "Edit notes on the board (no pop-up)")}
         ${toggle("data-show-game", !!s.showGameBoard, "Show the game board", "The game's own board, “from the world”: the people of Another World and your agents post quests, fixes and what they noticed there. Hidden from Boards until this is on; the game always shows it.")}
+        ${toggle("data-cork-digest", s.corkDigest !== false, "Readable when zoomed out", "From far away, pins show a clear title, what they are and a small picture instead of tiny words. Closer, a few lines. Close up, everything.")}
         ${toggle("data-cork-autofit", s.corkAutoFit, "Auto-size pin text", "The words grow and shrink to fill each card, and follow it when you resize. Any pin can choose for itself under Aa › Fit to card: Auto or Fixed. Setting a size there makes it Fixed.")}
       </div>
       <div class="card flat" style="margin-top:10px">${stringsBlock(s)}</div>`;
@@ -155,6 +156,7 @@ export async function mount(el, ctx, route, ui) {
   on(el, "change", "[data-lib-previews]", async (e, f) => { await ctx.saveSettings({ libraryPreviews: f.checked }); toast(f.checked ? "Cards show website previews" : "Previews hidden"); });
   on(el, "change", "[data-auto-summarise]", async (e, f) => { await ctx.saveSettings({ autoSummarise: f.checked }); toast(f.checked ? "New articles ask for a summary" : "New articles aren't summarised"); });
   on(el, "change", "[data-show-game]", async (e, f) => { await ctx.saveSettings({ showGameBoard: f.checked }); toast(f.checked ? "The game board shows in Boards" : "The game board is hidden"); });
+  on(el, "change", "[data-cork-digest]", async (e, f) => { await ctx.saveSettings({ corkDigest: f.checked }); toast(f.checked ? "Pins stay readable when zoomed out" : "Pins just shrink when zoomed out"); });
   on(el, "change", "[data-cork-autofit]", async (e, f) => { await ctx.saveSettings({ corkAutoFit: f.checked }); toast(f.checked ? "Pin text fits its card" : "Pin text keeps its size"); });
   // Strings: each chip saves as you pick it, and the board picks it up next time it draws.
   wireStringsBlock(el, ctx);

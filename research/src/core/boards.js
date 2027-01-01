@@ -17,6 +17,7 @@
 //
 // Pure functions, shared by the app and the command-line tool (tools/research.mjs).
 
+import { cleanPinStyle } from "./textformat.js";
 import { newId } from "./ids.js";
 import { tokenize } from "./search.js";
 import { PIN_FONTS } from "./textformat.js";
@@ -126,6 +127,7 @@ export function makePin(fields = {}, { now, author = "self" } = {}) {
     w: round(fields.w || size.w),
     h: round(fields.h || size.h),
     color: PIN_COLORS.includes(fields.color) ? fields.color : undefined,
+    ...(cleanPinStyle(fields.style) ? { style: cleanPinStyle(fields.style) } : {}), // a text box is born without paper
     card: fields.card || undefined,
     source: fields.source || undefined,
     url: fields.url || undefined,

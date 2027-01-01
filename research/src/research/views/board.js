@@ -29,7 +29,7 @@ import { newId } from "../../core/ids.js";
 import { searchAtlas, refreshAtlasCard, atlasCardId, atlasRelations, spriteSvg, readable } from "../../core/atlas.js";
 import { loadAtlasIndex, loadAtlasEntry, atlasFileUrl } from "../atlas.js";
 import { checkSynthesis, curate } from "../../core/curator.js";
-import { searchThings, fetchCard, cardFromDex, refreshCard, cardIdFor, searchCards } from "../../core/infodex.js";
+import { artUrl, searchThings, fetchCard, cardFromDex, refreshCard, cardIdFor, searchCards } from "../../core/infodex.js";
 import { searchSources, formatAuthors } from "../../core/sources.js";
 import { renderMarkdown, renderInline, stripHeadingPrefix } from "../../core/markdown.js";
 import { cardFace, cardPage, addEntry, wireCardArt } from "../cards.js";
@@ -41,6 +41,7 @@ import { fileOf, fileKind, fileSize, openKept } from "../files.js";
 import { INKS, NIBS, drawingOf, addStroke, eraseAt, sameDrawing, simplify, pathOf } from "../../core/drawing.js";
 import { ASSIST_WHO, assistTag, assistPatch, canAssist, customWho } from "../assist-tags.js";
 import { formatted } from "../../ui/textformat.js";
+import { READABLE_PX, digestWords, digestLayout, fittedPx } from "../../core/digest.js";
 import { previewUrlOf, isWebUrl, cleanPreview } from "../../core/preview.js";
 import { videoIdOfUrl, getYouTubeThumbnail, fetchVideoDetails } from "../../core/youtube.js";
 import { videoArchiveRoute } from "../video-routing.js";
@@ -354,6 +355,7 @@ export async function mount(el, ctx, route, ui) {
     zDrawn = cam.z;
     world.classList.remove("zooming"); // still again: the browser redraws the words sharp at this size
     world.style.setProperty("--z", cam.z);
+    world.classList.toggle("far", cam.z < 0.6 && ctx.settings().corkDigest !== false); // frame names keep a readable size too
     updateLod();
   }
   ui.cleanup(() => { cancelAnimationFrame(raf); clearTimeout(zSettle); });
@@ -404,6 +406,56 @@ export async function mount(el, ctx, route, ui) {
     return toWorld(r.left + r.width / 2, r.top + r.height / 2);
   }
 
+  // ---- from far away: a few words at a steady size in place of ones too small to read (src/core/digest.js)
+  const isTextBox = (p) => p?.kind === "note" && p.style?.plain === true;
+  function digestThumb(p) {
+    const s = p.kind === "source" ? sourcesById[p.source] : null;
+    const m = s && imageOf(s);
+    if (m) return { media: m.thumb || m.path };
+    const video = videoOf(p);
+    if (video) return { src: getYouTubeThumbnail(video).high };
+    const c = p.kind === "card" ? cardsById[p.card] : null;
+    if (c?.source === "atlas") return { svg: spriteSvg({ id: c.atlas, type: c.kind, sprite: c.sprite }) };
+    if (c?.img) return { src: artUrl(c.img) };
+    const pv = previewOf(p);
+    return pv?.image ? { media: pv.image } : null;
+  }
+  const CARD_NAME_PX = 20; // a card or a picture is read by its picture, which stays clear longer than a note's words
+  const DIGEST_NAMES = { note: "Note", quote: "Quote", link: "Link", source: "Source", card: "Card", question: "Question", pr: "Pull request", sheet: "Sheet" };
+  function digestOf(p) {
+    if (!DIGEST_NAMES[p.kind] || p.id === inlineEditId || ctx.settings().corkDigest === false) return null;
+    if (p.kind === "card" && LOD(p.w * cam.z, vpW()) === 3) return null; // open: its page has its own steady size
+    const px = p.kind !== "question" && autoFit(p) ? fittedPx(p.w, p.h, (p.title || "").length + (p.body || "").length, PIN_MAX_PX) : p.kind === "card" || (p.kind === "source" && imageOf(sourcesById[p.source])) ? CARD_NAME_PX : pinTextPx(cleanPinStyle(p.style));
+    if (px * cam.z >= READABLE_PX) return null;
+    const s = sourcesById[p.source], c = cardsById[p.card], pv = previewOf(p);
+    const name = p.title || (c?.label ?? s?.title ?? pv?.title) || "";
+    const d = p.kind === "question" ? digestWords(p.title, p.body)
+      : p.kind === "sheet" ? { title: p.title || "Sheet", summary: "" }
+      : digestWords(name, p.body || s?.why || c?.desc || c?.subtitle || pv?.description || (name ? "" : p.url));
+    const tag = assistTag(p);
+    const pic = s && imageOf(s), video = videoOf(p);
+    const kind = pic ? "Picture" : video ? "Video" : DIGEST_NAMES[p.kind];
+    const state = p.kind === "question" ? (p.answer ? "Answered" : "Needs you")
+      : p.kind === "pr" ? ({ draft: "Draft", merged: "Merged", closed: "Closed" }[p.pr_state] || "Open")
+      : tag ? `${tag.done ? "✓" : "✦"} ${tag.name}` : "";
+    if (p.kind === "question" && p.answer) d.summary = `Your answer: ${p.answer}`;
+    const thumb = digestThumb(p);
+    const lay = digestLayout(p.w * cam.z, p.h * cam.z, { ...d, thumb });
+    if (isTextBox(p)) lay.kicker = false;
+    return { ...d, kind, state, img: lay.thumb ? thumb : null, lay };
+  }
+  const digestKey = (d) => (d ? Object.values(d.lay).join("|") : "");
+  function digestInner(d) {
+    const { lay } = d;
+    if (lay.mode === "dot") return html`<div class="dg dg-dot"></div>`;
+    return html`<div class="dg dg-${lay.mode}">
+      ${lay.kicker ? html`<div class="dg-k">${d.state ? html`<b>${d.state}</b>` : d.kind}</div>` : ""}
+      <div class="dg-t" style="-webkit-line-clamp:${lay.title}">${d.title || d.kind}</div>
+      ${lay.summary ? html`<div class="dg-s" style="-webkit-line-clamp:${lay.summary}">${d.summary}</div>` : ""}
+      ${d.img ? html`<div class="dg-img">${d.img.svg ? raw(d.img.svg) : d.img.media ? html`<img draggable="false" data-media="${d.img.media}" alt="">` : html`<img draggable="false" src="${d.img.src}" alt="" decoding="async">`}</div>` : ""}
+    </div>`;
+  }
+
   // ---- rendering
   function pinInner(p, lod) {
     // Writing looks just like the note: its own font, size and colour, and no boxes (Silica, 25 Dec). A heading shows only if it has one.
@@ -411,6 +463,7 @@ export async function mount(el, ctx, route, ui) {
       ${p.title ? html`<textarea class="pin-title" rows="1" data-inline-title aria-label="Note heading">${p.title}</textarea>` : ""}
       <textarea class="pin-text" data-inline-body aria-label="Note text. Click outside to save, Escape to cancel.">${p.body || ""}</textarea>
     </div>`;
+    if (isTextBox(p)) return html`<div class="pin-text">${p.title ? `${p.title}\n` : ""}${formatted(p.body || "")}</div>`;
     const by = isClaude(p.author) ? html`<span class="pin-by" title="Pinned by Claude">Claude</span>` : "";
     if (p.kind === "frame") {
       const a = p.address || {};
@@ -619,7 +672,7 @@ export async function mount(el, ctx, route, ui) {
   // What a pin's drawing comes from; when none of it has changed, the pin isn't drawn again.
   // drawEpoch covers what every pin draws from at once (the fonts, an Atlas entry arriving).
   let drawEpoch = 0;
-  const drawSig = (p, lod) => [p, lod, p.card ? cardsById[p.card] : null, p.source ? sourcesById[p.source] : null, p.about ? !!pinById(p.about) : null, ctx.store.getKv("settings"), drawEpoch];
+  const drawSig = (p, lod, dg) => [p, lod, dg, p.card ? cardsById[p.card] : null, p.source ? sourcesById[p.source] : null, p.about ? !!pinById(p.about) : null, ctx.store.getKv("settings"), drawEpoch];
   const sameSig = (a, b) => !!a && a.length === b.length && a.every((x, i) => x === b[i]);
   function renderPin(p) {
     let node = pinEls.get(p.id);
@@ -630,12 +683,14 @@ export async function mount(el, ctx, route, ui) {
       pinsEl.appendChild(node);
     }
     const lod = inlineEditId === p.id ? Math.max(1, lodOf(p)) : lodOf(p);
-    const cls = `pin pin-${p.kind}${p.color ? ` c-${p.color}` : ""}${styleClasses(p)}${selected === p.id || (multi.size > 1 && multi.has(p.id)) ? " sel" : ""}${lifted.has(p.id) ? " lift" : ""}${flash.has(p.id) ? " flash" : ""}${p.kind === "question" ? `${p.answer ? " q-done" : " q-open"}${p.about ? " q-about" : ""}` : ""}${p.kind === "frame" && p.collapsed ? " folded" : ""}${isClaude(p.author) ? " by-claude" : ""}${lod === CULL ? " culled" : ""}`;
-    const css = `left:${p.x}px;top:${p.y}px;width:${p.w}px;height:${p.collapsed && p.kind === "frame" ? FOLD_H : p.h}px;--tilt:${p.kind === "frame" || p.kind === "diagram" || p.kind === "sheet" || p.kind === "drawing" ? 0 : tiltOf(p.id)}deg`;
+    const far = lod === CULL ? null : digestOf(p);
+    node._dg = digestKey(far);
+    const cls = `pin pin-${p.kind}${p.color ? ` c-${p.color}` : ""}${styleClasses(p)}${selected === p.id || (multi.size > 1 && multi.has(p.id)) ? " sel" : ""}${lifted.has(p.id) ? " lift" : ""}${flash.has(p.id) ? " flash" : ""}${p.kind === "question" ? `${p.answer ? " q-done" : " q-open"}${p.about ? " q-about" : ""}` : ""}${p.kind === "frame" && p.collapsed ? " folded" : ""}${isClaude(p.author) ? " by-claude" : ""}${lod === CULL ? " culled" : ""}${far ? " far" : ""}`;
+    const css = `left:${p.x}px;top:${p.y}px;width:${p.w}px;height:${p.collapsed && p.kind === "frame" ? FOLD_H : p.h}px;--tilt:${p.kind === "frame" || p.kind === "diagram" || p.kind === "sheet" || p.kind === "drawing" || isTextBox(p) ? 0 : tiltOf(p.id)}deg`;
     // Nothing it draws from has changed: leave the pin as it is. Redrawing every pin's words on
     // each save or sync is what made a big board slow. An open pin (level 3) is always redrawn,
     // since its page shows things from elsewhere (other boards, its strings).
-    const sig = drawSig(p, lod);
+    const sig = drawSig(p, lod, node._dg);
     const same = lod !== 3 && sameSig(node._sig, sig) && !(inlineEditId === p.id);
     if (same && node._cls === cls && node._css === css) { node._lod = lod; return; }
     node.className = node._cls = cls;
@@ -647,7 +702,7 @@ export async function mount(el, ctx, route, ui) {
     node._sig = sig;
     if (same) { node._lod = lod; sizeText(p, node); return; } // only its place or highlight changed
     if (lod === CULL) { node.textContent = ""; node._lod = lod; sizeText(p, node); return; }
-    node.innerHTML = String(html`${p.kind !== "frame" ? html`<span class="pushpin" data-pushpin title="Drag to another pin to connect"></span>` : ""}<div class="pin-body">${pinInner(p, lod)}</div>${assistChip(p)}${resizable(p) ? html`<span class="pin-grip" data-grip="se" title="Drag to resize (Shift keeps the shape, Alt from the centre)" aria-hidden="true"></span>${HANDLES.filter((k) => k !== "se").map((k) => html`<span class="pin-h h-${k}" data-grip="${k}" aria-hidden="true"></span>`)}` : ""}`);
+    node.innerHTML = String(html`${p.kind !== "frame" ? html`<span class="pushpin" data-pushpin title="Drag to another pin to connect"></span>` : ""}${far ? digestInner(far) : html`<div class="pin-body">${pinInner(p, lod)}</div>${assistChip(p)}`}${resizable(p) ? html`<span class="pin-grip" data-grip="se" title="Drag to resize (Shift keeps the shape, Alt from the centre)" aria-hidden="true"></span>${HANDLES.filter((k) => k !== "se").map((k) => html`<span class="pin-h h-${k}" data-grip="${k}" aria-hidden="true"></span>`)}` : ""}`);
     node._lod = lod;
     if (node.querySelector("img[data-media]")) ctx.media.hydrate(node);
     sizeText(p, node);
@@ -661,7 +716,7 @@ export async function mount(el, ctx, route, ui) {
     title: node?.querySelector("[data-inline-title]")?.value.replace(/\s+/g, " ").trim() || "",
     body: (node?.querySelector("[data-inline-body]")?.value || "").replace(/\s+$/, ""),
   });
-  function startInlineEdit(id, created = false) {
+  function startInlineEdit(id, created = false, tap = null) {
     if (inlineEditId === id) return;
     inlineEditId = id;
     inlineCreated = created;
@@ -670,8 +725,11 @@ export async function mount(el, ctx, route, ui) {
     if (p) renderPin(p);
     queueMicrotask(() => {
       const box = pinEls.get(id)?.querySelector("[data-inline-body]");
-      box?.focus();
-      box?.setSelectionRange(box.value.length, box.value.length);
+      box?.focus({ preventScroll: true });
+      // A text box you click puts the cursor where you clicked, where the browser can tell us.
+      const spot = tap && box ? document.caretPositionFromPoint?.(tap.x, tap.y) : null;
+      const at = spot?.offsetNode === box ? spot.offset : box?.value.length;
+      box?.setSelectionRange(at, at);
     });
   }
   async function finishInlineEdit(save) {
@@ -687,7 +745,7 @@ export async function mount(el, ctx, route, ui) {
     if (save) {
       if (title || body) {
         // Removed on another device while you wrote: your words bring it back.
-        if (p || from) await st.put({ ...(p || from), title: title || undefined, body, author: "self", updated: now() });
+        if (p || from) await st.put({ ...(p || from), ...(isTextBox(p || from) && pinById(id) ? { h: pinById(id).h } : {}), title: title || undefined, body, author: "self", updated: now() });
       } else if (p) await st.remove(id, { reason: "empty note" });
     } else if (created && p) await st.remove(id, { reason: "cancelled note" });
     dropDraft(id);
@@ -719,7 +777,7 @@ export async function mount(el, ctx, route, ui) {
   }
   el.addEventListener("keydown", (e) => {
     if (!inlineEditId || !e.target.closest("[data-inline-editor]")) return;
-    if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); finishInlineEdit(false); }
+    if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); finishInlineEdit(isTextBox(pinById(inlineEditId))); } // a text box just stops typing; a note cancels
     else if (e.key === "Enter" && !e.isComposing && e.target.matches("[data-inline-title]") && !e.ctrlKey && !e.metaKey) { e.preventDefault(); pinEls.get(inlineEditId)?.querySelector("[data-inline-body]")?.focus(); }
     else if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); e.stopPropagation(); finishInlineEdit(true); }
   });
@@ -873,7 +931,7 @@ export async function mount(el, ctx, route, ui) {
       const node = pinEls.get(p.id);
       if (!node) continue;
       const lod = lodOf(p);
-      if (lod !== node._lod) renderPin(p);
+      if (lod !== node._lod || (lod !== CULL && digestKey(digestOf(p)) !== node._dg)) renderPin(p);
       else if (lod === 3) node.style.setProperty("--u", (1 / cam.z).toFixed(4));
     }
     // Labels and string ends are drawn at a steady size on screen, so they're re-placed
@@ -1054,7 +1112,7 @@ export async function mount(el, ctx, route, ui) {
     await st.put({ ...cur, ...patch, updated: now() }, undefined, before);
   }
   async function addPin(fields, { near = null, at = null } = {}) {
-    const size = { ...defaultSize(fields.kind), ...(videoIdOfUrl(fields.url) ? VIDEO_SIZE : {}) };
+    const size = { ...defaultSize(fields.kind), ...(videoIdOfUrl(fields.url) ? VIDEO_SIZE : {}), ...(fields.w && fields.h ? { w: fields.w, h: fields.h } : {}) };
     const anchor = near ? pinById(near) : null;
     const c = viewCenter();
     const spot = at ? { x: at.x - size.w / 2, y: at.y - size.h / 2 } : anchor ? placeNear(parts.pins, { anchor, ...size }) : placeNear(parts.pins.filter((p) => Math.abs(p.x - c.x) < 1200 && Math.abs(p.y - c.y) < 900), { anchor: { x: c.x - size.w / 2, y: c.y - size.h / 2, ...size }, ...size });
@@ -1477,6 +1535,8 @@ export async function mount(el, ctx, route, ui) {
       if (g.shift) { toggleInSelection(g.id); return; }
       if (connectFrom && connectFrom !== g.id) { const from = connectFrom; connectFrom = null; hideHint(); await connect(from, g.id); select(g.id); return; }
       const t = performance.now();
+      // A text box works like any other: click it and type. Too far out to read, a click only selects it.
+      if (isTextBox(pinById(g.id)) && !digestOf(pinById(g.id))) { lastTap = { id: null, t: 0 }; select(g.id); startInlineEdit(g.id, false, { x: e.clientX, y: e.clientY }); return; }
       // Double-tap: a card or note flies open; a frame's title badge opens its name and address to edit.
       if (lastTap.id === g.id && t - lastTap.t < 320) { lastTap = { id: null, t: 0 }; if (["frame", "sheet"].includes(pinById(g.id)?.kind)) editPin(g.id); else if (inlineNotesEnabled() && pinById(g.id)?.kind === "note") startInlineEdit(g.id); else openPin(g.id); return; }
       lastTap = { id: g.id, t };
@@ -1956,7 +2016,7 @@ export async function mount(el, ctx, route, ui) {
     if (p.kind === "diagram") return editDiagram(p);
     if (p.kind === "sheet") return editSheet(p);
     if (p.kind === "drawing") { if (mode !== "draw") setMode("draw"); inkId = p.id; return; } // carry on drawing it
-    if (p.kind === "note" && inlineNotesEnabled()) return startInlineEdit(id);
+    if (p.kind === "note" && (inlineNotesEnabled() || isTextBox(p))) return startInlineEdit(id);
     const isNote = p.kind === "note";
     const res = await sheet({
       title: p.kind === "quote" ? "Quote" : p.kind === "link" ? "Link" : "Note",
@@ -2230,9 +2290,19 @@ export async function mount(el, ctx, route, ui) {
     toast(url ? "Picture changed" : "Picture removed", { timeout: 3000 });
   }
 
-  async function addNote({ at = null, plain = false } = {}) {
-    if (inlineNotesEnabled() || plain) {
-      const pin = await addPin({ kind: "note", title: "", body: "", ...(plain ? { style: { plain: true } } : {}) }, at ? { at } : { near: selected });
+  // A text box: words straight on the board. Its size is picked so you can read it at the zoom you're at, and its
+  // height follows its words (sizeText). With text (a paste) it's only selected; empty, you start typing in it.
+  async function addTextBox(text = "", at = null) {
+    const size = Math.max(18, Math.min(PIN_MAX_PX, Math.round(16 / cam.z)));
+    const longest = Math.max(0, ...text.split("\n").map((l) => l.length));
+    const w = Math.round(size * Math.max(14, Math.min(30, longest * 0.55 + 1)));
+    const h = Math.round(size * 1.4) + 8;
+    const pin = await addPin({ kind: "note", title: "", body: text, w, h, style: { plain: true, size } }, { at: at ? { x: at.x + w / 2, y: at.y + h / 2 } : null });
+    if (!text) startInlineEdit(pin.id, true);
+  }
+  async function addNote({ at = null } = {}) {
+    if (inlineNotesEnabled()) {
+      const pin = await addPin({ kind: "note", title: "", body: "" }, at ? { at } : { near: selected });
       startInlineEdit(pin.id, true);
       return;
     }
@@ -2458,6 +2528,7 @@ export async function mount(el, ctx, route, ui) {
   const SHRINK_KINDS = new Set(["question", "pr"]);
   const Q_MIN = 11; // a question's words never go smaller than this: past it the card is drawn taller instead
   const autoFit = (p) => {
+    if (isTextBox(p)) return false; // its box fits the words, not the other way round
     if (p?.kind === "question") return true; // a question you can't read, or an answer you can't see, is no use (Silica, 25 Dec)
     if (SHRINK_KINDS.has(p?.kind)) return !!ctx.settings().corkAutoFit;
     if (!styleable(p) || !FIT_KINDS.has(p.kind)) return false;
@@ -2468,6 +2539,14 @@ export async function mount(el, ctx, route, ui) {
   function sizeText(p, node) {
     const st = cleanPinStyle(p.style);
     const body = node.querySelector(".pin-body");
+    if (body && isTextBox(p) && node._lod >= 1) {
+      node.style.setProperty("--ps", (pinTextPx(st) / PIN_BASE_PX).toFixed(4));
+      node.style.height = "0px"; // so the words alone say how tall it is
+      const box = body.querySelector("[data-inline-body]");
+      p.h = Math.ceil(Math.max(box ? box.scrollHeight : body.firstElementChild.offsetHeight, pinTextPx(st) * 1.4)) + 8;
+      node.style.height = `${p.h}px`;
+      return;
+    }
     if (!autoFit(p) || !body || node._lod < 1) {
       if (!autoFit(p)) node._fit = null; // kept while it's only far away or small, so its words needn't be measured again
       node.classList.remove("fitted");
@@ -2699,7 +2778,9 @@ export async function mount(el, ctx, route, ui) {
     const files = [...(e.clipboardData?.files || [])];
     if (files.length) { e.preventDefault(); addFilePins(files); return; }
     const urls = pastedLinks(e.clipboardData?.getData("text/plain"));
-    if (urls.length) { e.preventDefault(); addLinkPins(urls); }
+    if (urls.length) { e.preventDefault(); addLinkPins(urls); return; }
+    const text = (e.clipboardData?.getData("text/plain") || "").replace(/\r\n?/g, "\n").replace(/^\n+|\s+$/g, "");
+    if (text) { e.preventDefault(); addTextBox(text, mouseAt ? toWorld(mouseAt.x, mouseAt.y) : null); }
   };
   document.addEventListener("paste", onPaste);
   ui.cleanup(() => document.removeEventListener("paste", onPaste));
@@ -2754,7 +2835,7 @@ export async function mount(el, ctx, route, ui) {
     if (t === "add") { setAddOpen(!addOpen); return; }
     setAddOpen(false);
     if (t === "note") addNote();
-    if (t === "text") addNote({ plain: true });
+    if (t === "text") addTextBox();
     if (t === "card") addCardPin();
     if (t === "source") addSourcePin();
     if (t === "image") pickImages().then((f) => addImagePins(f));
