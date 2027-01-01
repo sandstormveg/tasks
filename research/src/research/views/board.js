@@ -28,7 +28,7 @@ import { createHistory } from "../../core/history.js";
 import { newId } from "../../core/ids.js";
 import { searchAtlas, refreshAtlasCard, atlasCardId, atlasRelations, spriteSvg, readable } from "../../core/atlas.js";
 import { loadAtlasIndex, loadAtlasEntry, atlasFileUrl } from "../atlas.js";
-import { checkSynthesis, curate } from "../../core/curator.js";
+import { checkSynthesis, curate, bridgesOf } from "../../core/curator.js";
 import { artUrl, searchThings, fetchCard, cardFromDex, refreshCard, cardIdFor, searchCards } from "../../core/infodex.js";
 import { searchSources, formatAuthors } from "../../core/sources.js";
 import { renderMarkdown, renderInline, stripHeadingPrefix } from "../../core/markdown.js";
@@ -274,9 +274,20 @@ export async function mount(el, ctx, route, ui) {
   const FOLD_H = 64;
   // Every pin on the board, folded away or not: what moves with a frame includes what it hides.
   const allPins = () => [...parts.pins, ...(parts.hidden || [])];
+  // A record whose revision hasn't changed keeps the object the board already has. Sync re-saves every record it
+  // pushes with new bookkeeping (a new object, the same content), and a new object meant that pin, its strings and
+  // the curator were all worked out and drawn again after every save.
+  let lastRecs = new Map();
+  let pinIndex = new Map();
+  let lastParts = null;
   function load() {
     board = ctx.store.get(boardId) || board;
     parts = boardParts(ctx.records(), boardId);
+    const keep = (r) => { const o = lastRecs.get(r.id); return o && o._rev === r._rev && o.updated === r.updated ? o : r; };
+    parts.pins = parts.pins.map(keep);
+    parts.strings = parts.strings.map(keep);
+    parts.arrows = parts.arrows.map(keep);
+    lastRecs = new Map([...parts.pins, ...parts.strings, ...parts.arrows].map((r) => [r.id, r]));
     // A folded frame keeps its contents but doesn't draw them: they're set aside in parts.hidden,
     // with their strings and arrows, so a big board loads only what's open.
     const folded = parts.pins.filter((f) => f.kind === "frame" && f.collapsed);
@@ -295,10 +306,16 @@ export async function mount(el, ctx, route, ui) {
       parts.strings = parts.strings.filter((t) => !hide.has(t.from) && !hide.has(t.to));
       parts.arrows = (parts.arrows || []).filter((t) => !hide.has(t.from) && !hide.has(t.to));
     } else parts.hidden = [];
-    cardsById = Object.fromEntries(ctx.cards().map((c) => [c.id, c]));
-    sourcesById = Object.fromEntries(ctx.sources().map((s) => [s.id, s]));
+    parts.cards = ctx.cards();
+    parts.sources = ctx.sources();
+    cardsById = Object.fromEntries(parts.cards.map((c) => [c.id, c]));
+    sourcesById = Object.fromEntries(parts.sources.map((s) => [s.id, s]));
+    pinIndex = new Map(parts.pins.map((p) => [p.id, p]));
   }
-  const pinById = (id) => parts.pins.find((p) => p.id === id);
+  const pinById = (id) => pinIndex.get(id);
+  // Nothing on this board changed since it was last drawn (the same objects throughout): no need to draw it again.
+  const sameList = (a = [], b = []) => a.length === b.length && a.every((x, i) => x === b[i]);
+  const unchanged = (a, b) => !!a && !!b && a.board === b.board && ["pins", "hidden", "strings", "arrows", "cards", "sources"].every((k) => sameList(a[k], b[k]));
   // The viewport's size, read once and kept until it resizes: reading it between pin redraws
   // would make the browser lay the page out again for every pin.
   let vpWH = null;
@@ -821,6 +838,9 @@ export async function mount(el, ctx, route, ui) {
     return { w, h };
   }
 
+  // Each string's drawing, kept until the string or its pins change, and what the layers hold now.
+  const strCache = new Map();
+  const strDrawn = { vb: "", out: "", top: "", labels: "" };
   function renderStrings(temp = null) {
     if (strRaf) { cancelAnimationFrame(strRaf); strRaf = 0; } // this draw supersedes a queued one
     const look = lookNow();
@@ -828,30 +848,52 @@ export async function mount(el, ctx, route, ui) {
     const b = boundsOf(all.length ? all : [{ x: 0, y: 0, w: 1, h: 1 }]);
     const pad = 600;
     const vb = { x: Math.floor(b.x - pad), y: Math.floor(b.y - pad), w: Math.ceil(b.w + pad * 2), h: Math.ceil(b.h + pad * 2) };
-    for (const layer of [svg, svgTop, labelsEl]) {
-      layer.setAttribute("viewBox", `${vb.x} ${vb.y} ${vb.w} ${vb.h}`);
-      layer.style.cssText = `left:${vb.x}px;top:${vb.y}px;width:${vb.w}px;height:${vb.h}px`;
+    const vbKey = `${vb.x} ${vb.y} ${vb.w} ${vb.h}`;
+    if (vbKey !== strDrawn.vb) {
+      strDrawn.vb = vbKey;
+      for (const layer of [svg, svgTop, labelsEl]) {
+        layer.setAttribute("viewBox", vbKey);
+        layer.style.cssText = `left:${vb.x}px;top:${vb.y}px;width:${vb.w}px;height:${vb.h}px`;
+      }
     }
     const labels = [];
     const handles = [];
-    const { bridges } = curateNow();
+    const bridges = bridgesNow();
+    const lookKey = JSON.stringify(look);
     const out = [];
     const top = [];
+    const seen = new Set();
     for (const s of parts.strings) {
-      const p = stringPath(s, look);
-      if (!p) continue;
+      const a = pinById(s.from);
+      const z = pinById(s.to);
+      if (!a || !z) continue;
       const chosen = selectedString === s.id;
-      const bridge = bridges.includes(s.id);
-      const cls = `str ${s.state === "synthesised" ? "syn" : "red"} sc-${look.colour} sr-${look.width}${bridge ? " bridge" : ""}${flash.has(s.id) ? " flash" : ""}${isClaude(s.author) ? " by-claude" : ""}${chosen ? " chosen" : ""}`;
-      out.push(html`<g class="${cls}" data-string="${s.id}"><path class="str-hit" d="${p.d}"/></g>`);
-      top.push(html`<g class="${cls}"><path class="str-shadow" d="${p.d}"/><path class="str-line" d="${p.d}"/></g>`);
-      if (s.label) {
+      const bridge = bridges.has(s.id);
+      const swaying = sway.ids.has(s.from) || sway.ids.has(s.to);
+      // A string is worked out again only when it, its two pins' boxes or how it looks have changed
+      // (a pin being dragged is the same object with a new x and y, so the numbers are compared).
+      const sig = [s, a.x, a.y, a.w, a.h, z.x, z.y, z.w, z.h, lookKey, chosen, bridge, flash.has(s.id)];
+      let c = strCache.get(s.id);
+      if (swaying || !c || !sameSig(c.sig, sig)) {
+        const p = stringPath(s, look);
+        if (!p) continue;
+        const cls = `str ${s.state === "synthesised" ? "syn" : "red"} sc-${look.colour} sr-${look.width}${bridge ? " bridge" : ""}${flash.has(s.id) ? " flash" : ""}${isClaude(s.author) ? " by-claude" : ""}${chosen ? " chosen" : ""}`;
+        c = { sig: swaying ? null : sig, p,
+          out: String(html`<g class="${cls}" data-string="${s.id}"><path class="str-hit" d="${p.d}"/></g>`),
+          top: String(html`<g class="${cls}"><path class="str-shadow" d="${p.d}"/><path class="str-line" d="${p.d}"/></g>`) };
+        strCache.set(s.id, c);
+      }
+      seen.add(s.id);
+      const p = c.p;
+      out.push(raw(c.out));
+      top.push(raw(c.top));
+      const show = look.text === "never" ? false : look.text === "always" ? true : chosen;
+      if (s.label && show) {
         // Never over a pin: the middle if it fits, else slide along; if the whole string is
         // covered, say it only while the string is picked up (so it can't hide a pin).
         const box = labelBox(s.label, look);
         const spot = stringLabelSpot(p.curve, parts.pins, box) || (chosen ? p.curve.mid : null);
-        const show = look.text === "never" ? false : look.text === "always" ? true : chosen;
-        if (show && spot) labels.push(html`<g class="str-label sl-f-${look.font || "serif"}${chosen ? " chosen" : ""}" style="--str-px:${look.textPx}px">
+        if (spot) labels.push(html`<g class="str-label sl-f-${look.font || "serif"}${chosen ? " chosen" : ""}" style="--str-px:${look.textPx}px">
           <rect x="${spot.x - box.w / 2}" y="${spot.y - box.h / 2}" width="${box.w}" height="${box.h}" rx="${box.h / 2}"/>
           <text x="${spot.x}" y="${spot.y}" text-anchor="middle" dominant-baseline="central">${s.label}</text></g>`);
       }
@@ -883,18 +925,27 @@ export async function mount(el, ctx, route, ui) {
     }
     for (const g of guides) top.push(html`<line class="snap-guide" x1="${g.x1}" y1="${g.y1}" x2="${g.x2}" y2="${g.y2}"/>`);
     if (temp) top.push(html`<path class="str-temp${temp.arrow ? " arw-temp" : ""}" d="M${temp.ax},${temp.ay} L${temp.bx},${temp.by}"/>`);
-    svg.innerHTML = String(html`${out}`);
-    svgTop.innerHTML = String(html`${top}`);
-    labelsEl.innerHTML = String(html`${labels}${handles}`);
+    for (const id of strCache.keys()) if (!seen.has(id)) strCache.delete(id);
+    // Replacing the layers makes the browser parse and lay out every string again, so it's only done when
+    // what they'd hold has changed.
+    const o = String(html`${out}`), t = String(html`${top}`), l = String(html`${labels}${handles}`);
+    if (o !== strDrawn.out) svg.innerHTML = strDrawn.out = o;
+    if (t !== strDrawn.top) svgTop.innerHTML = strDrawn.top = t;
+    if (l !== strDrawn.labels) labelsEl.innerHTML = strDrawn.labels = l;
   }
 
   let curated = null;
   let labelZ = 0; // the zoom the labels were last placed at
   function curateNow() { return (curated ||= curate(parts, { cards: cardsById, sources: sourcesById })); }
+  // The strings only need to know which of them are bridges, which is quick; the full curator waits for a pause.
+  let bridgeSet = null;
+  const bridgesNow = () => (bridgeSet ||= new Set(bridgesOf(parts, { cards: cardsById })));
 
   let lastOrder = "";
   function renderAll() {
     curated = null;
+    bridgeSet = null;
+    lastParts = { ...parts, board };
     const live = new Set(parts.pins.map((p) => p.id));
     for (const [id, node] of pinEls) if (!live.has(id) && id !== inlineEditId) { node.remove(); pinEls.delete(id); }
     lifted = liftFor(selected);
@@ -940,15 +991,27 @@ export async function mount(el, ctx, route, ui) {
     positionSelection();
   }
 
-  function renderCuratorBadge() {
+  // The red count shows at once; what the curator asks you to check is worked out once the board has been still
+  // for a moment, since on a big board it is the slowest part of a redraw.
+  let checksShown = 0;
+  let badgeTimer = 0;
+  function paintCuratorBadge() {
     const btn = document.querySelector("#curator-btn");
     if (!btn) return;
     const sum = boardSummary(parts);
-    const { findings } = curateNow();
-    const checks = findings.filter((f) => f.level !== "info").length;
-    btn.querySelector("span").textContent = `${sum.red} red${checks ? ` · ${checks} to check` : ""}`;
-    btn.classList.toggle("warn", checks > 0);
+    btn.querySelector("span").textContent = `${sum.red} red${checksShown ? ` · ${checksShown} to check` : ""}`;
+    btn.classList.toggle("warn", checksShown > 0);
   }
+  function renderCuratorBadge() {
+    paintCuratorBadge();
+    clearTimeout(badgeTimer);
+    badgeTimer = setTimeout(() => {
+      if (gesture) return renderCuratorBadge();
+      checksShown = curateNow().findings.filter((f) => f.level !== "info").length;
+      paintCuratorBadge();
+    }, 300);
+  }
+  ui.cleanup(() => clearTimeout(badgeTimer));
 
   let hintTimer = 0;
   function showHint(text, { timeout = 0 } = {}) {
@@ -2938,10 +3001,21 @@ No</textarea></label>
   on(pinsEl, "click", "[data-act=card-entry]", (e, b) => { e.stopPropagation(); addCardEntry(b.dataset.card); });
   on(pinsEl, "pointerdown", "[data-act=card-entry]", (e) => e.stopPropagation());
 
+  // Only changes that can touch this board: a pin, string or arrow saved on another board (by sync, or an agent) is
+  // left alone. Anything else (cards, sources, files) might show here, so it counts.
+  const BOARD_TYPES = new Set(["pin", "string", "arrow", "board"]);
+  const touchesBoard = (c) => !c.ids || !c.types || c.types.some((t) => !BOARD_TYPES.has(t)) || c.ids.some((id) => {
+    if (id === boardId || lastRecs.has(id)) return true;
+    const r = ctx.store.get(id);
+    return !r || r.board === boardId;
+  });
   ui.onStore((c) => {
     if (c.op !== "put" && c.op !== "remove" && c.op !== "synced") return;
     if (gesture?.type === "pin") return; // don't yank a pin out from under your finger
+    if (!touchesBoard(c)) return;
     load();
+    const boardOnly = c.types && c.types.every((t) => BOARD_TYPES.has(t));
+    if ((boardOnly || c.op === "synced") && unchanged(lastParts, { ...parts, board })) return;
     renderAll();
     renderStyle();
     if (parts.pins.some((p) => p.kind === "frame" && p.tidy)) keepTidySoon();
