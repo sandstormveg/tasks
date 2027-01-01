@@ -729,3 +729,6 @@ body:has(.select-bar) .content { padding-bottom: calc(var(--tabbar-h) + var(--sa
 .shelf-item .box { flex: none; width: 20px; height: 20px; margin-top: 1px; border: 2px solid var(--line); border-radius: 6px; display: grid; place-items: center; font-size: 13px; line-height: 1; color: var(--accent-ink); }
 .shelf-item.done .box { background: var(--accent); border-color: var(--accent); }
 .shelf-item.done > span:last-child { text-decoration: line-through; opacity: 0.6; }
+
+/* Said instead of closing over unsaved writing (src/ui/dom.js). */
+.sheet-keep { margin: 0 20px 8px; padding: 8px 12px; border: 1px solid var(--accent); border-radius: 8px; }

@@ -14,7 +14,7 @@
 // Archive (put away, kept whole). An archived board that says where its pins went (moved_to) opens
 // that board instead, at the same pin, so old links keep working; #/board/<id>?stay=1 opens it itself.
 
-import { html, raw, on, sheet, toast, confirmSheet, promptSheet, debounce } from "../../ui/dom.js";
+import { html, raw, on, sheet, toast, confirmSheet, promptSheet, keepDraft, clearDraft, debounce } from "../../ui/dom.js";
 import { icon } from "../../ui/icons.js";
 import {
   PIN_KINDS, TIERS, PIN_COLORS, makePin, makeString, synthesisPatch, unsynthesisePatch, boardParts, boardSummary,
@@ -503,7 +503,7 @@ export async function mount(el, ctx, route, ui) {
         <div class="pin-text q-text">${formatted(p.body || "")}</div>
         ${open ? html`<div class="q-opts" role="group" aria-label="Answers">${opts.map((o, i) => html`<button type="button" class="q-opt" data-answer="${i}">${o}</button>`)}${p.other ? html`<button type="button" class="q-opt q-other" data-answer-other>Other…</button>` : ""}</div>`
           : html`<div class="q-ans"><span class="q-ans-label">Your answer</span><b>${p.answer}</b>${p.answer_note ? html`<span class="q-note">${p.answer_note}</span>` : ""}</div>
-            <div class="q-foot">${String(p.answered || "").slice(0, 10)} · <button type="button" class="q-change" data-answer-change>Change</button></div>`}`;
+            <div class="q-foot">${String(p.answered || "").slice(0, 10)} · <button type="button" class="q-change" data-answer-copy>Copy</button> · ${p.answer_note ? html`<button type="button" class="q-change" data-answer-edit>Edit</button> · ` : ""}<button type="button" class="q-change" data-answer-change>Change</button></div>`}`;
     }
     if (p.kind === "card") {
       const c = cardsById[p.card];
@@ -3026,10 +3026,32 @@ export async function mount(el, ctx, route, ui) {
   on(pinsEl, "click", "[data-answer-other]", async (e, b) => {
     e.stopPropagation();
     const p = pinOf(b);
-    const text = await promptSheet({ title: "Your answer", label: String(p?.body || "").slice(0, 200), multiline: true, confirm: "Answer", placeholder: "Write your own answer" });
-    if (text?.trim()) await answerQuestion(p, "Other", text.trim());
+    writeAnswer(p);
   });
-  on(pinsEl, "click", "[data-answer-change]", (e, b) => { e.stopPropagation(); answerQuestion(pinOf(b), ""); });
+  // Your own words are kept on this device as you type, and let go only once the saved answer really holds them.
+  async function writeAnswer(p, value = "", answer = "Other") {
+    if (!p) return;
+    const draft = `answer.${p.id}`;
+    const text = await promptSheet({ title: "Your answer", label: String(p.body || "").slice(0, 200), value, draft, multiline: true, confirm: value ? "Save" : "Answer", placeholder: "Write your own answer" });
+    if (!text?.trim()) return;
+    keepDraft(draft, text);
+    await answerQuestion(p, answer, text.trim());
+    if (ctx.store.get(p.id)?.answer_note) clearDraft(draft);
+  }
+  on(pinsEl, "click", "[data-answer-edit]", (e, b) => { e.stopPropagation(); const p = pinOf(b); writeAnswer(p, p?.answer_note || "", p?.answer || "Other"); });
+  on(pinsEl, "click", "[data-answer-copy]", async (e, b) => {
+    e.stopPropagation();
+    const p = pinOf(b);
+    try { await navigator.clipboard.writeText(p.answer_note || p.answer); toast("Answer copied"); }
+    catch { toast("The browser wouldn't copy it. Edit opens the words so you can copy them there.", { error: true }); }
+  });
+  // Change opens the question again. Words you wrote wait under Other.
+  on(pinsEl, "click", "[data-answer-change]", (e, b) => {
+    e.stopPropagation();
+    const p = pinOf(b);
+    if (p?.answer_note) { keepDraft(`answer.${p.id}`, p.answer_note); toast("Your words are kept: Other… brings them back", { timeout: 6000 }); }
+    answerQuestion(p, "");
+  });
   for (const t of ["pointerdown", "dblclick"]) on(pinsEl, t, ".q-opt, .q-change", (e) => e.stopPropagation());
   function renderQuestionCount() {
     const btn = el.querySelector('[data-tool="next-question"]');

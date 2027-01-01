@@ -101,13 +101,34 @@ export function sheet({ title, body, foot, setup, wide = false, dismissable = tr
     const close = (value) => {
       if (done) return;
       done = true;
-      d.close();
+      if (d.open) d.close();
       d.remove();
       resolve(value);
     };
-    d.addEventListener("cancel", (e) => { if (!dismissable) e.preventDefault(); else { e.preventDefault(); close(undefined); } });
+    // Writing in a sheet is never thrown away by accident (Silica lost 20 minutes of it, 1 Jan). Dragging to select
+    // text and letting go outside the sheet counts as a click on the backdrop, so the press must start there too; and
+    // once something is typed, a click outside does nothing and Esc asks first.
+    const typed = new Set();
+    let pressedOut = false, warned = false;
+    const fields = "textarea, input:not([type=checkbox], [type=radio], [type=range], [type=color], [type=file], [type=button]), [contenteditable=true]";
+    d.addEventListener("input", (e) => { if (e.target.matches?.(fields)) { typed.add(e.target); warned = false; } });
+    const unsaved = () => [...typed].some((f) => f.isConnected && (f.value ?? f.textContent).trim());
+    const warn = () => {
+      warned = true;
+      let note = d.querySelector(".sheet-keep");
+      if (!note) { note = document.createElement("p"); note.className = "sheet-keep small"; note.setAttribute("role", "status"); d.querySelector(".sheet-head").after(note); }
+      note.textContent = "Your writing is still here. Save it below, or press Esc again to close without saving.";
+    };
+    d.addEventListener("pointerdown", (e) => { pressedOut = e.target === d; });
+    d.addEventListener("cancel", (e) => {
+      if (e.target !== d) return;
+      e.preventDefault();
+      if (!dismissable) return;
+      if (unsaved() && !warned) warn(); else close(undefined);
+    });
+    d.addEventListener("close", () => close(undefined)); // the browser can close it by itself on a second Esc
     d.addEventListener("click", (e) => {
-      if (e.target === d && dismissable) close(undefined);
+      if (e.target === d && dismissable && pressedOut) { if (unsaved()) warn(); else close(undefined); }
       if (e.target.closest("[data-close]")) close(undefined);
     });
     d.showModal();
@@ -127,7 +148,16 @@ export function confirmSheet(message, { title = "Are you sure?", confirm = "Conf
   }).then((v) => v === true);
 }
 
-export function promptSheet({ title, label = "", value = "", placeholder = "", multiline = false, confirm = "Save", hint = "", type = "text" }) {
+const DRAFT = "draft.";
+export function readDraft(key) { try { return localStorage.getItem(DRAFT + key) || ""; } catch { return ""; } }
+export function keepDraft(key, text) { try { if (text) localStorage.setItem(DRAFT + key, text); else localStorage.removeItem(DRAFT + key); } catch { /* the sheet still holds it */ } }
+export const clearDraft = (key) => keepDraft(key, "");
+
+export function promptSheet({ title, label = "", value = "", placeholder = "", multiline = false, confirm = "Save", hint = "", type = "text", draft = "" }) {
+  // draft: a name to keep the words under on this device while you write, so nothing that closes the sheet or the page
+  // loses them. Whoever asked clears it (clearDraft) once the answer is saved.
+  const kept = draft ? readDraft(draft) : "";
+  if (kept && kept !== value) { value = kept; hint = hint || "Brought back what you were writing."; }
   const field = multiline
     ? html`<textarea class="textarea" data-in placeholder="${placeholder}" autofocus>${value}</textarea>`
     : html`<input class="input" data-in type="${type}" value="${value}" placeholder="${placeholder}" autofocus autocomplete="off">`;
@@ -138,6 +168,7 @@ export function promptSheet({ title, label = "", value = "", placeholder = "", m
     setup: (d, close) => {
       const input = d.querySelector("[data-in]");
       const ok = () => close(input.value);
+      if (draft) input.addEventListener("input", () => keepDraft(draft, input.value));
       d.querySelector("[data-ok]").addEventListener("click", ok);
       if (!multiline) input.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); ok(); } });
     },
