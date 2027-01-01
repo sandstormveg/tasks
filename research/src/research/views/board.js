@@ -45,7 +45,7 @@ import { READABLE_PX, digestWords, digestLayout, fittedPx } from "../../core/dig
 import { previewUrlOf, isWebUrl, cleanPreview } from "../../core/preview.js";
 import { videoIdOfUrl, getYouTubeThumbnail, fetchVideoDetails } from "../../core/youtube.js";
 import { videoArchiveRoute } from "../video-routing.js";
-import { SIZES, COLOURS, PIN_FONTS, PIN_ALIGNS, PIN_BASE_PX, PIN_MIN_PX, PIN_MAX_PX, PIN_PRESET_PX, pinTextPx, cleanPinStyle, migratePinMarkup } from "../../core/textformat.js";
+import { SIZES, COLOURS, PIN_FONTS, PIN_ALIGNS, PIN_BASE_PX, PIN_MIN_PX, PIN_MAX_PX, PIN_PRESET_PX, pinTextPx, cleanPinStyle, migratePinMarkup, PIN_MORE_FONTS, moreFont, isHex, isDark, TEXT_BOX_MAX_PX } from "../../core/textformat.js";
 
 const MIN_Z = 0.08;
 const VIDEO_SIZE = { w: 260, h: 216 }; // room for a wide picture and two lines of name
@@ -703,7 +703,7 @@ export async function mount(el, ctx, route, ui) {
     const far = lod === CULL ? null : digestOf(p);
     node._dg = digestKey(far);
     const cls = `pin pin-${p.kind}${p.color ? ` c-${p.color}` : ""}${styleClasses(p)}${selected === p.id || (multi.size > 1 && multi.has(p.id)) ? " sel" : ""}${lifted.has(p.id) ? " lift" : ""}${flash.has(p.id) ? " flash" : ""}${p.kind === "question" ? `${p.answer ? " q-done" : " q-open"}${p.about ? " q-about" : ""}` : ""}${p.kind === "frame" && p.collapsed ? " folded" : ""}${isClaude(p.author) ? " by-claude" : ""}${lod === CULL ? " culled" : ""}${far ? " far" : ""}`;
-    const css = `left:${p.x}px;top:${p.y}px;width:${p.w}px;height:${p.collapsed && p.kind === "frame" ? FOLD_H : p.h}px;--tilt:${p.kind === "frame" || p.kind === "diagram" || p.kind === "sheet" || p.kind === "drawing" || isTextBox(p) ? 0 : tiltOf(p.id)}deg`;
+    const css = `left:${p.x}px;top:${p.y}px;width:${p.w}px;height:${p.collapsed && p.kind === "frame" ? FOLD_H : p.h}px;--tilt:${p.kind === "frame" || p.kind === "diagram" || p.kind === "sheet" || p.kind === "drawing" || isTextBox(p) ? 0 : tiltOf(p.id)}deg${styleVars(p)}`;
     // Nothing it draws from has changed: leave the pin as it is. Redrawing every pin's words on
     // each save or sync is what made a big board slow. An open pin (level 3) is always redrawn,
     // since its page shows things from elsewhere (other boards, its strings).
@@ -719,7 +719,7 @@ export async function mount(el, ctx, route, ui) {
     node._sig = sig;
     if (same) { node._lod = lod; sizeText(p, node); return; } // only its place or highlight changed
     if (lod === CULL) { node.textContent = ""; node._lod = lod; sizeText(p, node); return; }
-    node.innerHTML = String(html`${p.kind !== "frame" ? html`<span class="pushpin" data-pushpin title="Drag to another pin to connect"></span>` : ""}${far ? digestInner(far) : html`<div class="pin-body">${pinInner(p, lod)}</div>${assistChip(p)}`}${resizable(p) ? html`<span class="pin-grip" data-grip="se" title="Drag to resize (Shift keeps the shape, Alt from the centre)" aria-hidden="true"></span>${HANDLES.filter((k) => k !== "se").map((k) => html`<span class="pin-h h-${k}" data-grip="${k}" aria-hidden="true"></span>`)}` : ""}`);
+    node.innerHTML = String(html`${p.kind !== "frame" ? html`<span class="pushpin" data-pushpin title="Drag to another pin to connect"></span>` : ""}${far ? digestInner(far) : html`<div class="pin-body">${pinInner(p, lod)}</div>${isTextBox(p) ? html`<span class="tb-move" title="Drag to move" aria-hidden="true"></span>` : ""}${assistChip(p)}`}${resizable(p) ? html`<span class="pin-grip" data-grip="se" title="Drag to resize (Shift keeps the shape, Alt from the centre)" aria-hidden="true"></span>${HANDLES.filter((k) => k !== "se").map((k) => html`<span class="pin-h h-${k}" data-grip="${k}" aria-hidden="true"></span>`)}` : ""}`);
     node._lod = lod;
     if (node.querySelector("img[data-media]")) ctx.media.hydrate(node);
     sizeText(p, node);
@@ -1316,7 +1316,7 @@ export async function mount(el, ctx, route, ui) {
       select(p.id);
       history.cut();
       // A picture keeps its own shape (its caption strip, 34 high, isn't part of it).
-      gesture = { type: "resize", id: p.id, before: structuredClone(ctx.store.get(p.id) || p), handle: gripNode.dataset.grip || "se", x0: e.clientX, y0: e.clientY, start: { x: p.x, y: p.y, w: p.w, h: p.h }, picture: p.kind === "source" && !!imageOf(sourcesById[p.source]), shape: p.kind === "drawing" };
+      gesture = { type: "resize", id: p.id, before: structuredClone(ctx.store.get(p.id) || p), handle: gripNode.dataset.grip || "se", x0: e.clientX, y0: e.clientY, start: { x: p.x, y: p.y, w: p.w, h: p.h, ...(isTextBox(p) ? { style: p.style } : {}) }, picture: p.kind === "source" && !!imageOf(sourcesById[p.source]), shape: p.kind === "drawing" };
       vp.classList.add("resizing");
       vp.style.setProperty("--resize-cursor", getComputedStyle(gripNode).cursor);
       return;
@@ -1433,6 +1433,23 @@ export async function mount(el, ctx, route, ui) {
       queueStrings();
     } else if (gesture.type === "resize") {
       const p = pinById(gesture.id);
+      if (isTextBox(p)) {
+        // A corner makes the words bigger or smaller, the box with them; a side only changes where the lines wrap.
+        const s0 = gesture.start, px0 = pinTextPx(cleanPinStyle(s0.style)), corner = gesture.handle.length === 2;
+        const box = resizeBox({ x: s0.x, y: s0.y, w: s0.w, h: s0.h }, gesture.handle, dx / cam.z, dy / cam.z, { keepRatio: corner, min: corner ? [1, 1] : [px0 * 2, 1] });
+        const size = corner ? Math.max(6, Math.min(TEXT_BOX_MAX_PX, Math.round((px0 * box.w) / s0.w))) : px0;
+        const w = corner ? Math.ceil((s0.w * size) / px0) : box.w;
+        const n = pinEls.get(p.id);
+        Object.assign(p, { w, x: gesture.handle.includes("w") ? s0.x + s0.w - w : s0.x, style: { ...s0.style, size } });
+        n.style.width = `${w}px`;
+        sizeText(p, n); // its height follows
+        p.y = gesture.handle.includes("n") ? s0.y + s0.h - p.h : s0.y;
+        Object.assign(n.style, { left: `${p.x}px`, top: `${p.y}px` });
+        gesture.moved = true;
+        showSize(e, corner ? `${size} px` : `${w} wide`);
+        queueStrings();
+        return;
+      }
       const [mw, mh] = MIN[p.kind] || MIN.note;
       const st0 = gesture.start;
       const cap = gesture.picture ? 34 : 0;
@@ -1532,7 +1549,7 @@ export async function mount(el, ctx, route, ui) {
     }
     if (g.type === "resize") {
       endDragLook();
-      if (g.moved) { const p = pinById(g.id); await savePin(p, { x: p.x, y: p.y, w: p.w, h: p.h }, g.before); history.cut(); curated = null; renderStrings(); }
+      if (g.moved) { const p = pinById(g.id); await savePin(p, { x: p.x, y: p.y, w: p.w, h: p.h, ...(isTextBox(p) ? { style: p.style } : {}) }, g.before); renderStyle(); history.cut(); curated = null; renderStrings(); }
       return;
     }
     if (g.type === "tap-string") {
@@ -1593,13 +1610,15 @@ export async function mount(el, ctx, route, ui) {
         const t = now();
         await st.putMany([p, ...g.carry.map((c) => c.q)].map((q) => ({ ...(ctx.store.get(q.id) || q), x: q.x, y: q.y, updated: t })), undefined, g.before);
         history.cut();
+        if (isTextBox(p) && !g.carry.length) select(p.id); // moved, so it's the one in hand
         return;
       }
       if (g.shift) { toggleInSelection(g.id); return; }
       if (connectFrom && connectFrom !== g.id) { const from = connectFrom; connectFrom = null; hideHint(); await connect(from, g.id); select(g.id); return; }
       const t = performance.now();
-      // A text box works like any other: click it and type. Too far out to read, a click only selects it.
-      if (isTextBox(pinById(g.id)) && !digestOf(pinById(g.id))) { lastTap = { id: null, t: 0 }; select(g.id); startInlineEdit(g.id, false, { x: e.clientX, y: e.clientY }); return; }
+      // A text box, as in drawing apps: a click selects it (and a drag always moves it), a click on a selected one types.
+      // Too far out to read, it only selects.
+      if (isTextBox(pinById(g.id)) && selected === g.id && multi.size < 2 && !digestOf(pinById(g.id))) { lastTap = { id: null, t: 0 }; select(g.id); startInlineEdit(g.id, false, { x: e.clientX, y: e.clientY }); return; }
       // Double-tap: a card or note flies open; a frame's title badge opens its name and address to edit.
       if (lastTap.id === g.id && t - lastTap.t < 320) { lastTap = { id: null, t: 0 }; if (["frame", "sheet"].includes(pinById(g.id)?.kind)) editPin(g.id); else if (inlineNotesEnabled() && pinById(g.id)?.kind === "note") startInlineEdit(g.id); else openPin(g.id); return; }
       lastTap = { id: g.id, t };
@@ -2577,10 +2596,16 @@ export async function mount(el, ctx, route, ui) {
   const TEXT_KINDS = new Set(["note", "quote", "link", "frame"]);
   const styleable = (p) => !!p && (TEXT_KINDS.has(p.kind) || (p.kind === "source" && !imageOf(sourcesById[p.source])));
   const cardable = (p) => !!p && (p.kind === "note" || p.kind === "frame" || p.kind === "quote" || p.kind === "link");
+  // What a class can't say: a colour from the picker, a font from the list.
+  function styleVars(p) {
+    const st = cleanPinStyle(p.style);
+    if (!st) return "";
+    return `${isHex(st.colour) ? `;--ps-custom:${st.colour}` : ""}${st.fill ? `;--ps-fill:${st.fill}` : ""}${moreFont(st.font) ? `;font-family:${moreFont(st.font)}` : ""}`;
+  }
   function styleClasses(p) {
     const st = cleanPinStyle(p.style);
     if (!st) return "";
-    return [" styled", typeof st.size === "string" && `ps-${st.size}`, st.colour && `ps-c-${st.colour}`, st.font && `ps-f-${st.font}`, st.align && `ps-a-${st.align}`, st.bold && "ps-b", st.italic && "ps-i", st.plain && "ps-plain"].filter(Boolean).join(" ");
+    return [" styled", typeof st.size === "string" && `ps-${st.size}`, st.colour && `ps-c-${isHex(st.colour) ? "custom" : st.colour}`, st.fill && !st.plain && `ps-fill${isDark(st.fill) ? " ps-dark" : ""}`, st.font && `ps-f-${st.font}`, st.align && `ps-a-${st.align}`, st.bold && "ps-b", st.italic && "ps-i", st.plain && "ps-plain"].filter(Boolean).join(" ");
   }
   // ---- text size: fixed (a preset or any px) or fitted to the card
   // Auto-size is a fit-to-box search: the largest size whose text still fits the card, between
@@ -2665,9 +2690,38 @@ export async function mount(el, ctx, route, ui) {
   on(styleEl, "change", "[data-st-range], [data-st-px]", async (e, r) => {
     const p = selected && pinById(selected);
     if (!styleable(p) || r.value === "") return;
-    await savePin(p, { style: cleanPinStyle({ ...(cleanPinStyle(p.style) || {}), size: Number(r.value), fit: "fixed" }) });
+    await savePin(p, resized(p, { ...(cleanPinStyle(p.style) || {}), size: Number(r.value), fit: "fixed" }));
   });
   on(styleEl, "keydown", "[data-st-px]", (e, r) => { if (e.key === "Enter") { e.preventDefault(); r.blur(); } e.stopPropagation(); });
+  // New size from the Aa: a text box widens with its words, so a bigger size doesn't break the lines.
+  function resized(p, st) {
+    const style = cleanPinStyle(st);
+    return isTextBox(p) ? { style, w: Math.ceil((p.w * pinTextPx(style)) / pinTextPx(cleanPinStyle(p.style))) } : { style };
+  }
+  // Colours you picked lately, on this device: one tap to use again.
+  const RECENT = "cork.colours";
+  const recentColours = () => { try { return (JSON.parse(localStorage.getItem(RECENT)) || []).filter(isHex).slice(0, 5); } catch { return []; } };
+  const keepColour = (c) => { try { localStorage.setItem(RECENT, JSON.stringify([c, ...recentColours().filter((x) => x !== c)].slice(0, 5))); } catch { /* only a shortcut */ } };
+  // The picker shows its colour on the pin as you move in it, and saves when you close it.
+  on(styleEl, "input", "[data-st-pick]", (e, r) => {
+    const node = selected && pinEls.get(selected);
+    if (!node) return;
+    const fill = r.dataset.stPick === "fill";
+    node.style.setProperty(fill ? "--ps-fill" : "--ps-custom", r.value);
+    if (!fill) for (const [k] of COLOURS) node.classList.remove(`ps-c-${k}`);
+    node.classList.add(fill ? "ps-fill" : "ps-c-custom");
+    node._cls = null;
+  });
+  on(styleEl, "change", "[data-st-pick]", async (e, r) => {
+    const p = selected && pinById(selected);
+    if (!styleable(p)) return;
+    keepColour(r.value);
+    await savePin(p, { style: cleanPinStyle({ ...(cleanPinStyle(p.style) || {}), [r.dataset.stPick]: r.value }) });
+  });
+  on(styleEl, "change", "[data-st-fontlist]", async (e, r) => {
+    const p = selected && pinById(selected);
+    if (styleable(p)) await savePin(p, { style: cleanPinStyle({ ...(cleanPinStyle(p.style) || {}), font: r.value }) });
+  });
   let styleOpen = false;
   function renderStyle() {
     styleBtn.setAttribute("aria-expanded", String(styleOpen));
@@ -2681,6 +2735,9 @@ export async function mount(el, ctx, route, ui) {
     const auto = autoFit(p);
     const px = auto ? Math.round((pinEls.get(p.id)?._fit?.ps || 1) * PIN_BASE_PX) : pinTextPx(st);
     const on_ = (v) => (v ? "on" : "");
+    const recents = recentColours();
+    const picker = (what, value, label) => html`<label class="cs-pick ${on_(isHex(value) && !recents.includes(value))}" title="${label}"><input type="color" data-st-pick="${what}" value="${isHex(value) ? value : recents[0] || "#3d6bff"}" aria-label="${label}"></label>`;
+    const maxPx = isTextBox(p) ? TEXT_BOX_MAX_PX : PIN_MAX_PX;
     styleEl.innerHTML = String(html`
       <div class="cs-row" aria-label="Text">
         <button type="button" class="${on_(st.bold)}" data-st="bold" aria-pressed="${!!st.bold}" aria-label="Bold"><b>B</b></button>
@@ -2690,25 +2747,34 @@ export async function mount(el, ctx, route, ui) {
       </div>
       <div class="cs-row cs-size" aria-label="Text size in px">
         <button type="button" data-st-step="-1" aria-label="Smaller text">−</button>
-        <input type="number" class="cs-px" data-st-px min="${PIN_MIN_PX}" max="${PIN_MAX_PX}" step="1" value="${px}" aria-label="Text size, px" inputmode="numeric">
+        <input type="number" class="cs-px" data-st-px min="${PIN_MIN_PX}" max="${maxPx}" step="1" value="${px}" aria-label="Text size, px" inputmode="numeric">
         <button type="button" data-st-step="1" aria-label="Bigger text">+</button>
-        <input type="range" class="cs-range" data-st-range min="${PIN_MIN_PX}" max="${PIN_MAX_PX}" step="1" value="${px}" aria-label="Text size slider">
+        <input type="range" class="cs-range" data-st-range min="${PIN_MIN_PX}" max="${maxPx}" step="1" value="${px}" aria-label="Text size slider">
       </div>
-      <div class="cs-row" aria-label="Fit text to the card">
+      ${isTextBox(p) ? "" : html`<div class="cs-row" aria-label="Fit text to the card">
         <span class="small muted">Fit to card</span>
         <button type="button" class="${on_(auto)}" data-st-fit="auto" aria-pressed="${auto}" title="The text grows and shrinks with the card">Auto</button>
         <button type="button" class="${on_(!auto)}" data-st-fit="fixed" aria-pressed="${!auto}" title="The text keeps its size">Fixed</button>
-      </div>
+      </div>`}
       <div class="cs-row" aria-label="Text colour">
+        <span class="small muted cs-name">Text</span>
         <button type="button" class="fmt-dot ${on_(!st.colour)}" data-st-colour="" aria-label="Ink" title="Ink"><span class="ink"></span></button>
         ${COLOURS.map(([k, l]) => html`<button type="button" class="fmt-dot fmt-${k} ${on_(st.colour === k)}" data-st-colour="${k}" aria-label="${l} text" title="${l}"><span></span></button>`)}
+        ${recents.map((c) => html`<button type="button" class="fmt-dot ${on_(st.colour === c)}" data-st-colour="${c}" aria-label="Your colour ${c}" title="${c}"><span style="background:${c}"></span></button>`)}
+        ${picker("colour", st.colour, "Any text colour")}
       </div>
       <div class="cs-row" aria-label="Font and alignment">
-        ${PIN_FONTS.map(([k, l]) => html`<button type="button" class="${on_((st.font || "") === k)} ps-f-${k || "serif"}" data-st-font="${k}" aria-pressed="${(st.font || "") === k}">${l}</button>`)}
+        <span class="small muted cs-name">Font</span>
+        <select class="cs-font" data-st-fontlist aria-label="Font" style="${moreFont(st.font) ? `font-family:${moreFont(st.font)}` : ""}">
+          <optgroup label="Board fonts">${PIN_FONTS.map(([k, l]) => html`<option value="${k}" class="ps-f-${k || "serif"}" ${(st.font || "") === k ? "selected" : ""}>${l}</option>`)}</optgroup>
+          <optgroup label="More fonts">${PIN_MORE_FONTS.map(([k, l, f]) => html`<option value="${k}" style="font-family:${f}" ${st.font === k ? "selected" : ""}>${l}</option>`)}</optgroup>
+        </select>
         <span class="fmt-sep"></span>
         ${PIN_ALIGNS.map(([k, l]) => html`<button type="button" class="${on_((st.align || "") === k)}" data-st-align="${k}" aria-pressed="${(st.align || "") === k}" aria-label="Align ${l}">${raw(alignIcon(k))}</button>`)}
       </div>
-      ${cardable(p) ? html`<div class="cs-row" aria-label="Card colour">${PIN_COLORS.map((c) => html`<button type="button" class="swatch-dot c-${c} ${on_(p.color === c || (!p.color && c === "paper"))}" data-st-card="${c}" aria-label="${c} card" title="${c} card"></button>`)}
+      ${cardable(p) && !isTextBox(p) ? html`<div class="cs-row" aria-label="Card colour"><span class="small muted cs-name">Card</span>${PIN_COLORS.map((c) => html`<button type="button" class="swatch-dot c-${c} ${on_(!st.fill && (p.color === c || (!p.color && c === "paper")))}" data-st-card="${c}" aria-label="${c} card" title="${c} card"></button>`)}
+        ${recents.map((c) => html`<button type="button" class="swatch-dot ${on_(st.fill === c)}" style="background:${c}" data-st-fill="${c}" aria-label="Your colour ${c}" title="${c}"></button>`)}
+        ${picker("fill", st.fill, "Any card colour")}
         <span class="fmt-sep"></span><button type="button" data-st="reset">Reset</button></div>` : html`<div class="cs-row"><button type="button" data-st="reset">Reset</button></div>`}`);
   }
   const alignIcon = (k) => {
@@ -2733,11 +2799,11 @@ export async function mount(el, ctx, route, ui) {
     else if (d.stStep !== undefined) { st.size = shownPx(p) + Number(d.stStep); st.fit = "fixed"; }
     else if (d.stFit !== undefined) { st.fit = d.stFit; if (d.stFit === "fixed" && autoFit(p)) st.size = shownPx(p); }
     else if (d.stColour !== undefined) st.colour = d.stColour;
-    else if (d.stFont !== undefined) st.font = d.stFont;
+    else if (d.stFill !== undefined) st.fill = d.stFill;
     else if (d.stAlign !== undefined) st.align = d.stAlign;
-    else if (d.stCard !== undefined) patch.color = d.stCard === "paper" ? undefined : d.stCard;
-    if (d.st === "reset") { patch.style = undefined; if (cardable(p)) patch.color = undefined; }
-    else if (d.stCard === undefined) patch.style = cleanPinStyle(st);
+    else if (d.stCard !== undefined) { patch.color = d.stCard === "paper" ? undefined : d.stCard; delete st.fill; }
+    if (d.st === "reset") { patch.style = isTextBox(p) ? { plain: true, size: 18 } : undefined; if (cardable(p)) patch.color = undefined; }
+    else Object.assign(patch, resized(p, st));
     await savePin(p, patch);
   });
 

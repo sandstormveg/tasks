@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Research tool — bundled from sandstormveg/Journal_system (tools/research.mjs). inputs:7fc0d7b55e9ba522
+// Research tool — bundled from sandstormveg/Journal_system (tools/research.mjs). inputs:1b30c152bb58d761
 // Do not edit here; rebuild with `npm run bundle-cli` in the app repository.
 
 // tools/research.mjs
@@ -1976,17 +1976,40 @@ var SIZE_SET = new Set(SIZES.map(([k2]) => k2).filter(Boolean));
 var COLOUR_SET = new Set(COLOURS.map(([k2]) => k2));
 var PIN_FONTS = [["", "Serif"], ["sans", "Sans"], ["type", "Typewriter"], ["hand", "Hand"]];
 var PIN_ALIGNS = [["", "Left"], ["center", "Centre"], ["right", "Right"]];
-var FONT_SET = new Set(PIN_FONTS.map(([k2]) => k2).filter(Boolean));
+var PIN_MORE_FONTS = [
+  ["georgia", "Georgia", "Georgia, 'Times New Roman', serif"],
+  ["garamond", "Garamond", "Garamond, 'EB Garamond', 'Palatino Linotype', Georgia, serif"],
+  ["palatino", "Palatino", "'Palatino Linotype', Palatino, 'Book Antiqua', Georgia, serif"],
+  ["times", "Times", "'Times New Roman', Times, serif"],
+  ["cambria", "Cambria", "Cambria, Georgia, serif"],
+  ["arial", "Arial", "Arial, Helvetica, sans-serif"],
+  ["verdana", "Verdana", "Verdana, Geneva, sans-serif"],
+  ["trebuchet", "Trebuchet", "'Trebuchet MS', 'Segoe UI', sans-serif"],
+  ["century", "Century Gothic", "'Century Gothic', Futura, 'Avenir Next', sans-serif"],
+  ["narrow", "Narrow", "'Arial Narrow', 'Bahnschrift SemiCondensed', 'Roboto Condensed', sans-serif"],
+  ["impact", "Impact", "Impact, Haettenschweiler, 'Arial Black', sans-serif"],
+  ["consolas", "Consolas", "Consolas, Menlo, 'Roboto Mono', monospace"],
+  ["comic", "Comic Sans", "'Comic Sans MS', 'Comic Sans', 'Chalkboard SE', cursive"],
+  ["script", "Script", "'Segoe Script', 'Snell Roundhand', 'Dancing Script', cursive"],
+  ["ink", "Ink Free", "'Ink Free', 'Segoe Print', 'Bradley Hand', cursive"]
+];
+var MORE_FONTS = new Map(PIN_MORE_FONTS.map(([k2, , family]) => [k2, family]));
+var FONT_SET = /* @__PURE__ */ new Set([...PIN_FONTS.map(([k2]) => k2).filter(Boolean), ...MORE_FONTS.keys()]);
+var HEX = /^#[0-9a-f]{6}$/i;
+var isHex = (c) => typeof c === "string" && HEX.test(c);
 var PIN_MIN_PX = 1;
 var PIN_MAX_PX = 72;
+var TEXT_BOX_MAX_PX = 400;
 var ALIGN_SET = new Set(PIN_ALIGNS.map(([k2]) => k2).filter(Boolean));
 function cleanPinStyle(st) {
   if (!st || typeof st !== "object") return void 0;
   const out = {};
   if (SIZE_SET.has(st.size)) out.size = st.size;
-  else if (typeof st.size === "number" && Number.isFinite(st.size) || /^\d+(\.\d+)?$/.test(st.size ?? "")) out.size = Math.max(PIN_MIN_PX, Math.min(PIN_MAX_PX, Math.round(Number(st.size))));
+  else if (typeof st.size === "number" && Number.isFinite(st.size) || /^\d+(\.\d+)?$/.test(st.size ?? "")) out.size = Math.max(PIN_MIN_PX, Math.min(st.plain === true ? TEXT_BOX_MAX_PX : PIN_MAX_PX, Math.round(Number(st.size))));
   if (st.fit === "auto" || st.fit === "fixed") out.fit = st.fit;
   if (COLOUR_SET.has(st.colour)) out.colour = st.colour;
+  else if (isHex(st.colour)) out.colour = st.colour.toLowerCase();
+  if (isHex(st.fill)) out.fill = st.fill.toLowerCase();
   if (FONT_SET.has(st.font)) out.font = st.font;
   if (ALIGN_SET.has(st.align)) out.align = st.align;
   if (st.bold === true) out.bold = true;

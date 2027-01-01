@@ -106,12 +106,39 @@ export function applyFormat(value, start, end, fmt) {
 
 export const PIN_FONTS = [["", "Serif"], ["sans", "Sans"], ["type", "Typewriter"], ["hand", "Hand"]];
 export const PIN_ALIGNS = [["", "Left"], ["center", "Centre"], ["right", "Right"]];
-const FONT_SET = new Set(PIN_FONTS.map(([k]) => k).filter(Boolean));
+// More faces for a pin, in the Aa's list. They're ones computers and phones already carry, so nothing is downloaded;
+// a device without one shows the nearest it has. [id, name, CSS family list]
+export const PIN_MORE_FONTS = [
+  ["georgia", "Georgia", "Georgia, 'Times New Roman', serif"],
+  ["garamond", "Garamond", "Garamond, 'EB Garamond', 'Palatino Linotype', Georgia, serif"],
+  ["palatino", "Palatino", "'Palatino Linotype', Palatino, 'Book Antiqua', Georgia, serif"],
+  ["times", "Times", "'Times New Roman', Times, serif"],
+  ["cambria", "Cambria", "Cambria, Georgia, serif"],
+  ["arial", "Arial", "Arial, Helvetica, sans-serif"],
+  ["verdana", "Verdana", "Verdana, Geneva, sans-serif"],
+  ["trebuchet", "Trebuchet", "'Trebuchet MS', 'Segoe UI', sans-serif"],
+  ["century", "Century Gothic", "'Century Gothic', Futura, 'Avenir Next', sans-serif"],
+  ["narrow", "Narrow", "'Arial Narrow', 'Bahnschrift SemiCondensed', 'Roboto Condensed', sans-serif"],
+  ["impact", "Impact", "Impact, Haettenschweiler, 'Arial Black', sans-serif"],
+  ["consolas", "Consolas", "Consolas, Menlo, 'Roboto Mono', monospace"],
+  ["comic", "Comic Sans", "'Comic Sans MS', 'Comic Sans', 'Chalkboard SE', cursive"],
+  ["script", "Script", "'Segoe Script', 'Snell Roundhand', 'Dancing Script', cursive"],
+  ["ink", "Ink Free", "'Ink Free', 'Segoe Print', 'Bradley Hand', cursive"],
+];
+const MORE_FONTS = new Map(PIN_MORE_FONTS.map(([k, , family]) => [k, family]));
+export const moreFont = (k) => MORE_FONTS.get(k) || "";
+const FONT_SET = new Set([...PIN_FONTS.map(([k]) => k).filter(Boolean), ...MORE_FONTS.keys()]);
+// Any colour at all, from the picker, is kept as #rrggbb.
+const HEX = /^#[0-9a-f]{6}$/i;
+export const isHex = (c) => typeof c === "string" && HEX.test(c);
+/** Is this colour dark enough that words on it should be light? */
+export const isDark = (c) => isHex(c) && [0.299, 0.587, 0.114].reduce((sum, k, i) => sum + k * parseInt(c.slice(1 + i * 2, 3 + i * 2), 16), 0) < 140;
 // Pin text sizes in px: the presets are quick picks; any whole size in [PIN_MIN_PX, PIN_MAX_PX] works too.
 // Silica asked for no lower limit (24 Dec): 1 px is only there so text never disappears entirely.
 export const PIN_BASE_PX = 13;
 export const PIN_MIN_PX = 1;
 export const PIN_MAX_PX = 72;
+export const TEXT_BOX_MAX_PX = 400; // a text box can be a banner across the board
 export const PIN_PRESET_PX = { small: 11, "": 13, large: 16, xl: 21 };
 /** The text size in px a pin's style asks for (a preset or a number). */
 export const pinTextPx = (st) => (typeof st?.size === "number" ? st.size : PIN_PRESET_PX[st?.size || ""] ?? PIN_BASE_PX);
@@ -122,9 +149,11 @@ export function cleanPinStyle(st) {
   if (!st || typeof st !== "object") return undefined;
   const out = {};
   if (SIZE_SET.has(st.size)) out.size = st.size;
-  else if ((typeof st.size === "number" && Number.isFinite(st.size)) || /^\d+(\.\d+)?$/.test(st.size ?? "")) out.size = Math.max(PIN_MIN_PX, Math.min(PIN_MAX_PX, Math.round(Number(st.size))));
+  else if ((typeof st.size === "number" && Number.isFinite(st.size)) || /^\d+(\.\d+)?$/.test(st.size ?? "")) out.size = Math.max(PIN_MIN_PX, Math.min(st.plain === true ? TEXT_BOX_MAX_PX : PIN_MAX_PX, Math.round(Number(st.size))));
   if (st.fit === "auto" || st.fit === "fixed") out.fit = st.fit;
   if (COLOUR_SET.has(st.colour)) out.colour = st.colour;
+  else if (isHex(st.colour)) out.colour = st.colour.toLowerCase();
+  if (isHex(st.fill)) out.fill = st.fill.toLowerCase(); // the card's own colour, when it isn't one of the five
   if (FONT_SET.has(st.font)) out.font = st.font;
   if (ALIGN_SET.has(st.align)) out.align = st.align;
   if (st.bold === true) out.bold = true;
