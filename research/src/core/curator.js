@@ -38,8 +38,9 @@ const name = (p) => (p ? p.title || p.body?.split("\n")[0]?.slice(0, 60) || p.ki
  * What a string needs before it can be synthesised, as a list of problems
  * (empty = fine). `patch` is what you're about to save (synthesisPatch).
  */
-export function checkSynthesis(parts, string, patch, { cards = {}, sources = {} } = {}) {
-  const cx = context(parts, cards, sources);
+export function checkSynthesis(parts, string, patch, { cards = {}, sources = {}, cx: given = null } = {}) {
+  // The board's addresses, worked out once by curate() for all its strings, or here for one.
+  const cx = given || context(parts, cards, sources);
   const problems = [];
   if (!String(patch.body || "").trim()) problems.push({ field: "text", text: "Write how these two connect — that's what synthesising is." });
   const a = cx.addr[string.from];
@@ -169,7 +170,7 @@ export function curate(parts, { cards = {}, sources = {} } = {}) {
         text: `“${name(cx.byId[s.from])}” – “${name(cx.byId[s.to])}” may lean on the chain through “${name(cx.byId[chain.mid])}”, which holds in “${chain.h1}” on one side and “${chain.h2}” on the other. Chains don't carry across boundaries: say where this connection holds on its own.` });
       continue;
     }
-    const problems = checkSynthesis(parts, s, s, { cards, sources }).filter((p) => !p.soft);
+    const problems = checkSynthesis(parts, s, s, { cards, sources, cx }).filter((p) => !p.soft);
     if (problems.length) findings.push({ kind: "unbounded", level: "check", strings: [s.id], pins: [s.from, s.to],
       text: `“${name(cx.byId[s.from])}” – “${name(cx.byId[s.to])}”: ${problems.map((p) => p.text).join(" ")}` });
   }
@@ -185,10 +186,16 @@ export function curate(parts, { cards = {}, sources = {} } = {}) {
     }
   }
 
-  // Frames that partly overlap: whatever sits in the overlap belongs to both.
+  // Frames that partly overlap: whatever sits in the overlap belongs to both. Which frames each pin is in is
+  // worked out once, not again for every pair of frames (that made a 470-pin board take ~12 ms per change).
+  let inFrames = null;
+  const frameIds = (p) => {
+    inFrames ||= new Map(items.map((q) => [q.id, new Set(framesOf(q, parts.pins).map((f) => f.id))]));
+    return inFrames.get(p.id);
+  };
   for (let i = 0; i < frames.length; i++) for (let j = i + 1; j < frames.length; j++) {
     if (rel(frames[i], frames[j]) !== "overlap") continue;
-    const both = items.filter((p) => framesOf(p, parts.pins).some((f) => f.id === frames[i].id) && framesOf(p, parts.pins).some((f) => f.id === frames[j].id));
+    const both = items.filter((p) => frameIds(p).has(frames[i].id) && frameIds(p).has(frames[j].id));
     if (both.length) findings.push({ kind: "overlap", level: "info", pins: [frames[i].id, frames[j].id, ...both.map((p) => p.id)],
       text: `Frames “${name(frames[i])}” and “${name(frames[j])}” overlap: ${both.length} pin${both.length === 1 ? " sits" : "s sit"} in both. Is that what you mean?` });
   }
@@ -199,4 +206,18 @@ export function curate(parts, { cards = {}, sources = {} } = {}) {
     .slice(0, 5);
   const bridges = parts.strings.filter((s) => differentDomain(cx.addr[s.from], cx.addr[s.to])).map((s) => s.id);
   return { findings, insights, bridges };
+}
+
+/**
+ * Just the bridges curate() would find (strings whose ends sit in different domains), working out the address
+ * of each string's two ends only. The board draws its strings with this on every change; the full curate()
+ * waits until the board is idle.
+ */
+export function bridgesOf(parts, { cards = {} } = {}) {
+  const addr = new Map();
+  const at = (id) => {
+    if (!addr.has(id)) { const p = parts.pins.find((q) => q.id === id); addr.set(id, p ? addressOf(p, parts.pins, cards) : null); }
+    return addr.get(id);
+  };
+  return parts.strings.filter((s) => differentDomain(at(s.from), at(s.to))).map((s) => s.id);
 }

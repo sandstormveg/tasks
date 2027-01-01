@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Research tool — bundled from sandstormveg/Journal_system (tools/research.mjs). inputs:8433223612f63567
+// Research tool — bundled from sandstormveg/Journal_system (tools/research.mjs). inputs:7fc0d7b55e9ba522
 // Do not edit here; rebuild with `npm run bundle-cli` in the app repository.
 
 // tools/research.mjs
@@ -2385,8 +2385,8 @@ function context(parts, cardsById = {}, sourcesById = {}) {
   return { byId, addr, cardsById, sourcesById };
 }
 var name = (p) => p ? p.title || p.body?.split("\n")[0]?.slice(0, 60) || p.kind : "?";
-function checkSynthesis(parts, string, patch, { cards = {}, sources = {} } = {}) {
-  const cx = context(parts, cards, sources);
+function checkSynthesis(parts, string, patch, { cards = {}, sources = {}, cx: given = null } = {}) {
+  const cx = given || context(parts, cards, sources);
   const problems = [];
   if (!String(patch.body || "").trim()) problems.push({ field: "text", text: "Write how these two connect \u2014 that's what synthesising is." });
   const a = cx.addr[string.from];
@@ -2505,7 +2505,7 @@ function curate(parts, { cards = {}, sources = {} } = {}) {
       });
       continue;
     }
-    const problems = checkSynthesis(parts, s, s, { cards, sources }).filter((p) => !p.soft);
+    const problems = checkSynthesis(parts, s, s, { cards, sources, cx }).filter((p) => !p.soft);
     if (problems.length) findings.push({
       kind: "unbounded",
       level: "check",
@@ -2528,9 +2528,14 @@ function curate(parts, { cards = {}, sources = {} } = {}) {
       });
     }
   }
+  let inFrames = null;
+  const frameIds = (p) => {
+    inFrames ||= new Map(items.map((q2) => [q2.id, new Set(framesOf(q2, parts.pins).map((f) => f.id))]));
+    return inFrames.get(p.id);
+  };
   for (let i = 0; i < frames.length; i++) for (let j2 = i + 1; j2 < frames.length; j2++) {
     if (rel(frames[i], frames[j2]) !== "overlap") continue;
-    const both = items.filter((p) => framesOf(p, parts.pins).some((f) => f.id === frames[i].id) && framesOf(p, parts.pins).some((f) => f.id === frames[j2].id));
+    const both = items.filter((p) => frameIds(p).has(frames[i].id) && frameIds(p).has(frames[j2].id));
     if (both.length) findings.push({
       kind: "overlap",
       level: "info",
